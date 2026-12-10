@@ -18,6 +18,7 @@
 use crate::activation::Activation;
 use crate::dense::{Dense, SwiGluMlp};
 use crate::gguf::{Gguf, Value};
+use crate::hc::{self, HcMixer};
 use std::io;
 
 pub struct ImportedFfn {
@@ -87,8 +88,8 @@ fn activation_of(g: &Gguf, arch: &str) -> (String, Activation) {
 }
 
 /// Pre-FFN RMSNorm weight and epsilon of a layer. Qwen4 has no per-layer
-/// FFN norm (its hyper-connection norm spans all residual streams), so the
-/// weight is `None` there and proxy inputs are plain RMS-normalised.
+/// FFN norm (its hyper-connection mixer normalises each residual stream), so
+/// the weight is `None` there; [`ffn_input_proxy`] uses the mixer instead.
 fn ffn_norm_of(g: &mut Gguf, arch: &str, layer: usize) -> io::Result<(Option<Vec<f32>>, f32)> {
     let p = format!("blk.{layer}.");
     let norm_name = ["post_attention_norm.weight", "ffn_norm.weight"]
@@ -343,7 +344,11 @@ pub fn import_router(g: &mut Gguf, layer: usize) -> io::Result<Dense> {
 /// `norm_topk_prob`). The choice of experts does not depend on the gating
 /// function, since softmax and sigmoid are both monotonic in the logit.
 pub fn route(router: &Dense, x: &[f32], k: usize) -> Vec<(usize, f32)> {
-    let logits = router.forward(x);
+    route_logits(&router.forward(x), k)
+}
+
+/// [`route`] on precomputed router logits.
+pub fn route_logits(logits: &[f32], k: usize) -> Vec<(usize, f32)> {
     let mut idx: Vec<usize> = (0..logits.len()).collect();
     idx.sort_by(|&a, &b| logits[b].total_cmp(&logits[a]).then(a.cmp(&b)));
     idx.truncate(k.min(logits.len()));
@@ -351,6 +356,63 @@ pub fn route(router: &Dense, x: &[f32], k: usize) -> Vec<(usize, f32)> {
     let w: Vec<f32> = idx.iter().map(|&i| (logits[i] - top).exp()).collect();
     let sum: f32 = w.iter().sum();
     idx.into_iter().zip(w).map(|(i, v)| (i, v / sum)).collect()
+}
+
+/// How a layer's FFN input is formed from the residual stream. It turns a
+/// token embedding into a proxy FFN input for calibration before captured
+/// mid-network activations exist: the residual is taken to be the bare
+/// embedding (attention and earlier layers contribute nothing), and the
+/// layer's own pre-FFN transform is applied to it.
+pub enum FfnInputProxy {
+    /// One residual stream and a pre-FFN RMSNorm (absent weight: plain RMS).
+    RmsNorm { weight: Option<Vec<f32>>, eps: f32 },
+    /// Hyper-connection streams (Qwen4): the residual starts as `streams`
+    /// copies of the embedding and the layer's `hc_ffn` mixer forms the
+    /// FFN input, with its per-stream gammas and sigmoid stream gates.
+    HyperConnection(Box<HcMixer>),
+}
+
+impl FfnInputProxy {
+    pub fn apply(&self, embedding: &[f32]) -> Vec<f32> {
+        match self {
+            Self::RmsNorm { weight, eps } => rms_norm(embedding, weight.as_deref(), *eps),
+            Self::HyperConnection(m) => m.mix(&hc::init(embedding, m.streams)).mixed,
+        }
+    }
+
+    pub fn describe(&self) -> String {
+        match self {
+            Self::RmsNorm {
+                weight: Some(_), ..
+            } => "embedding, RMS-normalised with the layer's FFN norm".into(),
+            Self::RmsNorm { weight: None, .. } => "embedding, plain RMS-normalised".into(),
+            Self::HyperConnection(m) => format!(
+                "embedding replicated over {} hyper-connection streams, mixed by the layer's hc_ffn mixer (rank {})",
+                m.streams,
+                m.rank()
+            ),
+        }
+    }
+}
+
+/// The proxy FFN-input transform of `layer` (see [`FfnInputProxy`]).
+pub fn ffn_input_proxy(g: &mut Gguf, layer: usize) -> io::Result<FfnInputProxy> {
+    let arch = g.architecture().unwrap_or("unknown").to_string();
+    let prefix = format!("blk.{layer}.hc_ffn");
+    if g.tensors.contains_key(&format!("{prefix}_norm.weight")) {
+        let streams = g.arch_u64("hyper_connection.count").ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("{prefix}_norm without {arch}.hyper_connection.count"),
+            )
+        })? as usize;
+        let (_, eps) = ffn_norm_of(g, &arch, layer)?;
+        return Ok(FfnInputProxy::HyperConnection(Box::new(HcMixer::load(
+            g, &prefix, streams, eps,
+        )?)));
+    }
+    let (weight, eps) = ffn_norm_of(g, &arch, layer)?;
+    Ok(FfnInputProxy::RmsNorm { weight, eps })
 }
 
 /// RMSNorm with a learned per-channel weight.

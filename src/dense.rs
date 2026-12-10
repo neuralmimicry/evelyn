@@ -39,12 +39,47 @@ impl Dense {
     }
 
     pub fn forward(&self, x: &[f32]) -> Vec<f32> {
+        self.matvec(x)
+    }
+}
+
+/// Dot product with eight independent accumulators, so the compiler can
+/// vectorise it (a single running sum is a serial dependency chain).
+pub fn dot(a: &[f32], b: &[f32]) -> f32 {
+    debug_assert_eq!(a.len(), b.len());
+    let mut acc = [0.0f32; 8];
+    let ((ac, ar), (bc, br)) = (a.as_chunks::<8>(), b.as_chunks::<8>());
+    let tail: f32 = ar.iter().zip(br).map(|(x, y)| x * y).sum();
+    for (x, y) in ac.iter().zip(bc) {
+        for i in 0..8 {
+            acc[i] += x[i] * y[i];
+        }
+    }
+    acc.iter().sum::<f32>() + tail
+}
+
+/// A matrix that maps `cols` inputs to `rows` outputs. Implemented by the
+/// f32 [`Dense`] layer and by the runtime's quantised matrices, so blocks
+/// such as hyper-connection mixers are written once for both.
+pub trait MatVec {
+    fn rows(&self) -> usize;
+    fn cols(&self) -> usize;
+    fn matvec(&self, x: &[f32]) -> Vec<f32>;
+}
+
+impl MatVec for Dense {
+    fn rows(&self) -> usize {
+        self.outputs
+    }
+    fn cols(&self) -> usize {
+        self.inputs
+    }
+    fn matvec(&self, x: &[f32]) -> Vec<f32> {
         assert_eq!(x.len(), self.inputs);
-        (0..self.outputs)
-            .map(|o| {
-                let row = &self.weights[o * self.inputs..(o + 1) * self.inputs];
-                row.iter().zip(x).map(|(w, v)| w * v).sum::<f32>() + self.bias[o]
-            })
+        self.weights
+            .chunks_exact(self.inputs)
+            .zip(&self.bias)
+            .map(|(row, b)| dot(row, x) + b)
             .collect()
     }
 }
