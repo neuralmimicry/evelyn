@@ -128,6 +128,36 @@ impl HcMixer<Dense> {
 }
 
 impl<M: MatVec> HcMixer<M> {
+    /// A mixer from its parts (`norm` is `[streams][width]`); checks that
+    /// the shapes agree. `prefix` names the mixer in errors.
+    pub fn new(
+        prefix: &str,
+        streams: usize,
+        norm: Vec<f32>,
+        down: M,
+        up: M,
+        inject: Option<M>,
+        eps: f32,
+    ) -> io::Result<Self> {
+        if streams == 0 || !norm.len().is_multiple_of(streams) {
+            return Err(invalid(format!(
+                "{prefix}_norm: {} values do not split into {streams} streams",
+                norm.len()
+            )));
+        }
+        let m = Self {
+            streams,
+            width: norm.len() / streams,
+            norm,
+            down,
+            up,
+            inject,
+            eps,
+        };
+        m.check(prefix)?;
+        Ok(m)
+    }
+
     fn check(&self, prefix: &str) -> io::Result<()> {
         let wide = self.streams * self.width;
         let rank = self.down.rows();
