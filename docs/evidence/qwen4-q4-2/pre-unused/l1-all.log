@@ -1,0 +1,328 @@
+2026-12-10T15:45:35Z start l1-all threads=6 mem=3G args=1 aarnn-transfer-curves.json lif all 512 128 2.0 0 l1-all.json
+qwen4exp layer 1: proxy inputs = embedding replicated over 4 hyper-connection streams, mixed by the layer's hc_ffn mixer (rank 256); pool 248320 of 248320 tokens
+routed top-8 of 256 experts in 170.4s: most 110497 (5.56%), median 3210, least 0 (0.000%), 17 experts below 256 tokens
+checking 257 blocks on lif (calibration 512, held-out 128, headroom 2x): 240 on routed single tokens, 17 on routing-region windows
+  16/257 blocks checked (28s)
+  32/257 blocks checked (75s)
+  48/257 blocks checked (114s)
+  64/257 blocks checked (142s)
+  80/257 blocks checked (170s)
+  96/257 blocks checked (199s)
+  112/257 blocks checked (237s)
+  128/257 blocks checked (266s)
+  144/257 blocks checked (294s)
+  160/257 blocks checked (319s)
+  176/257 blocks checked (359s)
+  192/257 blocks checked (398s)
+  208/257 blocks checked (427s)
+  224/257 blocks checked (444s)
+  240/257 blocks checked (459s)
+single-token router margins for 17 rare experts in 234.0s
+  layer1-expert137: 202 routed single tokens; walks 10/10 started (best margin 1.007), 2560 of 4666 proposals accepted, 640 windows kept (25s)
+  layer1-expert188: 198 routed single tokens; walks 10/10 started (best margin 0.889), 2560 of 5023 proposals accepted, 640 windows kept (14s)
+  layer1-expert11: 197 routed single tokens; walks 10/10 started (best margin 0.910), 2560 of 4974 proposals accepted, 640 windows kept (25s)
+  layer1-expert30: 174 routed single tokens; walks 10/10 started (best margin 0.839), 2560 of 4677 proposals accepted, 640 windows kept (24s)
+  layer1-expert18: 151 routed single tokens; walks 10/10 started (best margin 0.794), 2560 of 5330 proposals accepted, 640 windows kept (36s)
+  layer1-expert10: 133 routed single tokens; walks 10/10 started (best margin 0.823), 2560 of 5146 proposals accepted, 640 windows kept (13s)
+  layer1-expert27: 130 routed single tokens; walks 10/10 started (best margin 0.778), 2560 of 5439 proposals accepted, 640 windows kept (23s)
+  layer1-expert106: 121 routed single tokens; walks 10/10 started (best margin 0.824), 2560 of 5471 proposals accepted, 640 windows kept (34s)
+  layer1-expert75: 120 routed single tokens; walks 10/10 started (best margin 0.716), 2560 of 5372 proposals accepted, 640 windows kept (13s)
+  layer1-expert142: 77 routed single tokens; walks 10/10 started (best margin 0.712), 2560 of 5692 proposals accepted, 640 windows kept (34s)
+  layer1-expert216: 48 routed single tokens; walks 10/10 started (best margin 0.662), 2560 of 5554 proposals accepted, 640 windows kept (13s)
+  layer1-expert172: 39 routed single tokens; walks 10/10 started (best margin 0.647), 2560 of 5798 proposals accepted, 640 windows kept (24s)
+  layer1-expert2: 1 routed single tokens; walks 10/10 started (best margin 0.253), 2560 of 14652 proposals accepted, 640 windows kept (40s)
+  layer1-expert203: 1 routed single tokens; walks 10/10 started (best margin 0.286), 2560 of 11632 proposals accepted, 640 windows kept (38s)
+  layer1-expert244: 1 routed single tokens; walks 10/10 started (best margin 0.271), 2560 of 19086 proposals accepted, 640 windows kept (42s)
+  layer1-expert78: 0 routed single tokens; walks 10/10 started (best margin 0.242), 2560 of 14591 proposals accepted, 640 windows kept (21s)
+  256/257 blocks checked (1169s)
+  layer1-expert183: 0 routed single tokens; walks 10/10 started (best margin 0.251), 2560 of 16126 proposals accepted, 640 windows kept (30s)
+  257/257 blocks checked (1202s)
+
+| rank | block | proxy inputs | routed tokens | share % | calib | held-out | gate range | gate units | up units | analog mean % | analog max % | gate |
+|---:|---|---|---:|---:|---:|---:|---|---:|---:|---:|---:|---|
+| - | layer1-shared | tokens | 248320 | 100.000 | 512 | 128 | [-6.89, 11.41] | 129 | 33 | 1.27 | 3.01 | PASS |
+| 1 | layer1-expert32 | tokens | 110497 | 5.562 | 512 | 128 | [-5.09, 4.72] | 65 | 33 | 1.79 | 3.00 | PASS |
+| 2 | layer1-expert54 | tokens | 91396 | 4.601 | 512 | 128 | [-4.86, 4.28] | 65 | 33 | 1.87 | 2.79 | PASS |
+| 3 | layer1-expert25 | tokens | 76878 | 3.870 | 512 | 128 | [-4.73, 4.84] | 65 | 33 | 1.81 | 2.87 | PASS |
+| 4 | layer1-expert134 | tokens | 69814 | 3.514 | 512 | 128 | [-5.14, 5.06] | 65 | 33 | 2.03 | 3.40 | PASS |
+| 5 | layer1-expert210 | tokens | 69719 | 3.510 | 512 | 128 | [-5.13, 5.80] | 65 | 33 | 1.69 | 2.66 | PASS |
+| 6 | layer1-expert133 | tokens | 54505 | 2.744 | 512 | 128 | [-4.62, 5.13] | 65 | 33 | 1.90 | 2.84 | PASS |
+| 7 | layer1-expert99 | tokens | 52611 | 2.648 | 512 | 128 | [-4.60, 5.24] | 65 | 33 | 1.79 | 2.78 | PASS |
+| 8 | layer1-expert246 | tokens | 48882 | 2.461 | 512 | 128 | [-4.46, 4.29] | 65 | 33 | 1.85 | 2.85 | PASS |
+| 9 | layer1-expert131 | tokens | 46106 | 2.321 | 512 | 128 | [-4.86, 4.63] | 65 | 33 | 1.86 | 2.99 | PASS |
+| 10 | layer1-expert55 | tokens | 39190 | 1.973 | 512 | 128 | [-5.14, 4.41] | 65 | 33 | 1.89 | 2.71 | PASS |
+| 11 | layer1-expert224 | tokens | 37864 | 1.906 | 512 | 128 | [-4.94, 5.13] | 65 | 33 | 1.88 | 3.06 | PASS |
+| 12 | layer1-expert66 | tokens | 37082 | 1.867 | 512 | 128 | [-4.92, 6.88] | 97 | 33 | 1.60 | 2.55 | PASS |
+| 13 | layer1-expert186 | tokens | 35919 | 1.808 | 512 | 128 | [-4.59, 4.44] | 65 | 33 | 1.90 | 2.94 | PASS |
+| 14 | layer1-expert209 | tokens | 31653 | 1.593 | 512 | 128 | [-5.05, 4.88] | 65 | 33 | 1.91 | 2.66 | PASS |
+| 15 | layer1-expert124 | tokens | 27219 | 1.370 | 512 | 128 | [-4.06, 4.56] | 49 | 33 | 2.13 | 3.63 | PASS |
+| 16 | layer1-expert5 | tokens | 25541 | 1.286 | 512 | 128 | [-6.86, 5.05] | 97 | 33 | 1.77 | 3.25 | PASS |
+| 17 | layer1-expert46 | tokens | 25432 | 1.280 | 512 | 128 | [-4.56, 4.50] | 65 | 33 | 1.87 | 2.79 | PASS |
+| 18 | layer1-expert74 | tokens | 24593 | 1.238 | 512 | 128 | [-4.84, 4.52] | 65 | 33 | 1.87 | 3.15 | PASS |
+| 19 | layer1-expert239 | tokens | 24194 | 1.218 | 512 | 128 | [-5.23, 4.52] | 65 | 33 | 1.83 | 3.41 | PASS |
+| 20 | layer1-expert176 | tokens | 22025 | 1.109 | 512 | 128 | [-4.41, 4.64] | 65 | 33 | 1.73 | 2.44 | PASS |
+| 21 | layer1-expert50 | tokens | 21722 | 1.093 | 512 | 128 | [-4.83, 5.24] | 65 | 33 | 1.84 | 2.49 | PASS |
+| 22 | layer1-expert120 | tokens | 19905 | 1.002 | 512 | 128 | [-4.82, 4.49] | 65 | 33 | 2.25 | 3.63 | PASS |
+| 23 | layer1-expert233 | tokens | 19526 | 0.983 | 512 | 128 | [-5.10, 6.38] | 97 | 33 | 1.76 | 3.13 | PASS |
+| 24 | layer1-expert82 | tokens | 18952 | 0.954 | 512 | 128 | [-4.99, 5.23] | 65 | 33 | 2.00 | 3.06 | PASS |
+| 25 | layer1-expert56 | tokens | 18930 | 0.953 | 512 | 128 | [-6.16, 4.97] | 65 | 33 | 1.96 | 3.09 | PASS |
+| 26 | layer1-expert9 | tokens | 18876 | 0.950 | 512 | 128 | [-4.44, 4.58] | 65 | 33 | 1.86 | 2.96 | PASS |
+| 27 | layer1-expert79 | tokens | 18269 | 0.920 | 512 | 128 | [-4.63, 4.38] | 65 | 33 | 1.78 | 2.67 | PASS |
+| 28 | layer1-expert228 | tokens | 18088 | 0.911 | 512 | 128 | [-4.96, 6.77] | 97 | 33 | 1.77 | 2.73 | PASS |
+| 29 | layer1-expert24 | tokens | 18056 | 0.909 | 512 | 128 | [-5.24, 5.20] | 65 | 33 | 1.77 | 2.90 | PASS |
+| 30 | layer1-expert123 | tokens | 18021 | 0.907 | 512 | 128 | [-4.42, 5.40] | 65 | 33 | 1.85 | 2.71 | PASS |
+| 31 | layer1-expert159 | tokens | 17740 | 0.893 | 512 | 128 | [-5.03, 4.47] | 65 | 33 | 1.85 | 2.86 | PASS |
+| 32 | layer1-expert115 | tokens | 17279 | 0.870 | 512 | 128 | [-4.54, 4.67] | 65 | 33 | 1.92 | 3.24 | PASS |
+| 33 | layer1-expert129 | tokens | 16948 | 0.853 | 512 | 128 | [-4.76, 5.07] | 65 | 33 | 1.82 | 2.62 | PASS |
+| 34 | layer1-expert221 | tokens | 16227 | 0.817 | 512 | 128 | [-5.24, 4.17] | 65 | 33 | 1.72 | 2.89 | PASS |
+| 35 | layer1-expert97 | tokens | 15661 | 0.788 | 512 | 128 | [-3.99, 4.91] | 65 | 33 | 1.89 | 2.83 | PASS |
+| 36 | layer1-expert63 | tokens | 15578 | 0.784 | 512 | 128 | [-5.20, 5.35] | 65 | 33 | 1.90 | 3.02 | PASS |
+| 37 | layer1-expert150 | tokens | 15054 | 0.758 | 512 | 128 | [-4.57, 4.33] | 65 | 33 | 1.71 | 3.43 | PASS |
+| 38 | layer1-expert140 | tokens | 13043 | 0.657 | 512 | 128 | [-4.78, 6.68] | 97 | 33 | 1.66 | 2.66 | PASS |
+| 39 | layer1-expert227 | tokens | 12963 | 0.653 | 512 | 128 | [-4.44, 4.69] | 65 | 33 | 1.89 | 3.79 | PASS |
+| 40 | layer1-expert102 | tokens | 12539 | 0.631 | 512 | 128 | [-5.26, 4.75] | 65 | 33 | 1.87 | 2.85 | PASS |
+| 41 | layer1-expert94 | tokens | 11904 | 0.599 | 512 | 128 | [-4.37, 4.31] | 49 | 33 | 2.08 | 3.56 | PASS |
+| 42 | layer1-expert91 | tokens | 11537 | 0.581 | 512 | 128 | [-4.76, 5.47] | 65 | 33 | 1.95 | 2.92 | PASS |
+| 43 | layer1-expert247 | tokens | 11399 | 0.574 | 512 | 128 | [-4.24, 4.74] | 65 | 33 | 1.81 | 2.81 | PASS |
+| 44 | layer1-expert141 | tokens | 11282 | 0.568 | 512 | 128 | [-5.02, 4.67] | 65 | 33 | 1.92 | 2.79 | PASS |
+| 45 | layer1-expert185 | tokens | 11092 | 0.558 | 512 | 128 | [-4.28, 4.40] | 49 | 33 | 2.13 | 2.83 | PASS |
+| 46 | layer1-expert73 | tokens | 10399 | 0.523 | 512 | 128 | [-4.39, 5.50] | 65 | 33 | 1.96 | 2.74 | PASS |
+| 47 | layer1-expert255 | tokens | 10040 | 0.505 | 512 | 128 | [-4.39, 4.72] | 65 | 33 | 1.62 | 2.70 | PASS |
+| 48 | layer1-expert153 | tokens | 9902 | 0.498 | 512 | 128 | [-4.71, 4.23] | 65 | 33 | 1.89 | 2.77 | PASS |
+| 49 | layer1-expert48 | tokens | 9768 | 0.492 | 512 | 128 | [-4.43, 4.81] | 65 | 33 | 1.93 | 2.94 | PASS |
+| 50 | layer1-expert101 | tokens | 9292 | 0.468 | 512 | 128 | [-5.52, 4.71] | 65 | 33 | 2.36 | 76.36 | PASS |
+| 51 | layer1-expert85 | tokens | 9121 | 0.459 | 512 | 128 | [-5.81, 5.39] | 65 | 33 | 1.77 | 2.88 | PASS |
+| 52 | layer1-expert241 | tokens | 9089 | 0.458 | 512 | 128 | [-4.61, 4.95] | 65 | 33 | 1.83 | 2.76 | PASS |
+| 53 | layer1-expert52 | tokens | 8932 | 0.450 | 512 | 128 | [-4.71, 4.48] | 65 | 33 | 1.70 | 2.74 | PASS |
+| 54 | layer1-expert47 | tokens | 8864 | 0.446 | 512 | 128 | [-4.36, 3.91] | 49 | 33 | 1.95 | 2.74 | PASS |
+| 55 | layer1-expert13 | tokens | 8698 | 0.438 | 512 | 128 | [-4.94, 4.11] | 65 | 33 | 1.80 | 2.79 | PASS |
+| 56 | layer1-expert151 | tokens | 8574 | 0.432 | 512 | 128 | [-4.84, 5.56] | 65 | 33 | 1.98 | 3.22 | PASS |
+| 57 | layer1-expert114 | tokens | 8488 | 0.427 | 512 | 128 | [-4.57, 4.05] | 49 | 33 | 1.99 | 2.86 | PASS |
+| 58 | layer1-expert68 | tokens | 8363 | 0.421 | 512 | 128 | [-4.50, 4.18] | 49 | 33 | 2.06 | 3.23 | PASS |
+| 59 | layer1-expert15 | tokens | 7756 | 0.390 | 512 | 128 | [-4.89, 5.01] | 65 | 33 | 1.82 | 2.61 | PASS |
+| 60 | layer1-expert119 | tokens | 7414 | 0.373 | 512 | 128 | [-3.96, 4.11] | 49 | 33 | 2.10 | 2.83 | PASS |
+| 61 | layer1-expert155 | tokens | 7317 | 0.368 | 512 | 128 | [-4.48, 5.12] | 65 | 33 | 1.83 | 2.53 | PASS |
+| 62 | layer1-expert21 | tokens | 7190 | 0.362 | 512 | 128 | [-4.73, 4.55] | 65 | 33 | 1.94 | 2.95 | PASS |
+| 63 | layer1-expert154 | tokens | 7078 | 0.356 | 512 | 128 | [-4.54, 4.38] | 65 | 33 | 1.89 | 2.89 | PASS |
+| 64 | layer1-expert28 | tokens | 6948 | 0.350 | 512 | 128 | [-4.70, 4.71] | 65 | 33 | 1.97 | 2.82 | PASS |
+| 65 | layer1-expert243 | tokens | 6945 | 0.350 | 512 | 128 | [-4.77, 5.50] | 65 | 33 | 1.95 | 2.79 | PASS |
+| 66 | layer1-expert149 | tokens | 6845 | 0.345 | 512 | 128 | [-4.28, 4.87] | 65 | 33 | 1.81 | 2.71 | PASS |
+| 67 | layer1-expert62 | tokens | 6823 | 0.343 | 512 | 128 | [-4.92, 4.14] | 65 | 33 | 1.78 | 2.48 | PASS |
+| 68 | layer1-expert144 | tokens | 6803 | 0.342 | 512 | 128 | [-4.05, 4.55] | 49 | 33 | 1.96 | 3.13 | PASS |
+| 69 | layer1-expert162 | tokens | 6537 | 0.329 | 512 | 128 | [-4.19, 4.36] | 49 | 33 | 1.92 | 3.13 | PASS |
+| 70 | layer1-expert253 | tokens | 6485 | 0.326 | 512 | 128 | [-4.86, 4.66] | 65 | 33 | 1.79 | 2.63 | PASS |
+| 71 | layer1-expert109 | tokens | 6352 | 0.320 | 512 | 128 | [-4.14, 4.29] | 49 | 33 | 1.98 | 3.19 | PASS |
+| 72 | layer1-expert220 | tokens | 6296 | 0.317 | 512 | 128 | [-4.67, 4.88] | 65 | 33 | 1.73 | 2.52 | PASS |
+| 73 | layer1-expert214 | tokens | 6267 | 0.315 | 512 | 128 | [-4.10, 4.77] | 65 | 33 | 1.76 | 2.87 | PASS |
+| 74 | layer1-expert175 | tokens | 6265 | 0.315 | 512 | 128 | [-4.81, 4.84] | 65 | 33 | 1.85 | 3.07 | PASS |
+| 75 | layer1-expert226 | tokens | 6175 | 0.311 | 512 | 128 | [-5.46, 4.89] | 65 | 33 | 1.86 | 2.88 | PASS |
+| 76 | layer1-expert84 | tokens | 6169 | 0.311 | 512 | 128 | [-4.98, 4.53] | 65 | 33 | 2.26 | 60.80 | PASS |
+| 77 | layer1-expert130 | tokens | 6116 | 0.308 | 512 | 128 | [-4.15, 4.90] | 65 | 33 | 1.74 | 3.03 | PASS |
+| 78 | layer1-expert157 | tokens | 5867 | 0.295 | 512 | 128 | [-4.30, 4.84] | 65 | 33 | 1.79 | 5.48 | PASS |
+| 79 | layer1-expert4 | tokens | 5842 | 0.294 | 512 | 128 | [-5.48, 4.72] | 65 | 33 | 1.91 | 3.04 | PASS |
+| 80 | layer1-expert163 | tokens | 5807 | 0.292 | 512 | 128 | [-4.96, 4.58] | 65 | 33 | 1.69 | 2.74 | PASS |
+| 81 | layer1-expert80 | tokens | 5784 | 0.291 | 512 | 128 | [-5.15, 5.02] | 65 | 33 | 1.78 | 2.74 | PASS |
+| 82 | layer1-expert138 | tokens | 5727 | 0.288 | 512 | 128 | [-4.41, 4.79] | 65 | 33 | 1.64 | 2.39 | PASS |
+| 83 | layer1-expert83 | tokens | 5562 | 0.280 | 512 | 128 | [-5.41, 4.60] | 65 | 33 | 1.81 | 3.60 | PASS |
+| 84 | layer1-expert59 | tokens | 5527 | 0.278 | 512 | 128 | [-4.85, 4.31] | 65 | 33 | 1.84 | 2.58 | PASS |
+| 85 | layer1-expert51 | tokens | 5382 | 0.271 | 512 | 128 | [-4.28, 4.05] | 49 | 33 | 1.93 | 2.78 | PASS |
+| 86 | layer1-expert1 | tokens | 5361 | 0.270 | 512 | 128 | [-4.49, 4.40] | 65 | 33 | 1.89 | 2.72 | PASS |
+| 87 | layer1-expert193 | tokens | 5078 | 0.256 | 512 | 128 | [-5.24, 4.99] | 65 | 33 | 1.70 | 2.43 | PASS |
+| 88 | layer1-expert95 | tokens | 5029 | 0.253 | 512 | 128 | [-4.87, 4.28] | 65 | 33 | 1.77 | 3.05 | PASS |
+| 89 | layer1-expert0 | tokens | 4984 | 0.251 | 512 | 128 | [-4.55, 5.20] | 65 | 33 | 1.80 | 2.77 | PASS |
+| 90 | layer1-expert217 | tokens | 4916 | 0.247 | 512 | 128 | [-4.20, 3.94] | 49 | 33 | 1.93 | 2.99 | PASS |
+| 91 | layer1-expert65 | tokens | 4910 | 0.247 | 512 | 128 | [-5.02, 4.32] | 65 | 33 | 1.85 | 2.60 | PASS |
+| 92 | layer1-expert248 | tokens | 4900 | 0.247 | 512 | 128 | [-4.80, 4.66] | 65 | 33 | 1.89 | 2.56 | PASS |
+| 93 | layer1-expert147 | tokens | 4867 | 0.245 | 512 | 128 | [-4.54, 4.01] | 49 | 33 | 2.35 | 34.57 | PASS |
+| 94 | layer1-expert242 | tokens | 4862 | 0.245 | 512 | 128 | [-5.02, 4.97] | 65 | 33 | 1.97 | 3.12 | PASS |
+| 95 | layer1-expert198 | tokens | 4761 | 0.240 | 512 | 128 | [-4.98, 4.79] | 65 | 33 | 1.81 | 3.49 | PASS |
+| 96 | layer1-expert77 | tokens | 4739 | 0.239 | 512 | 128 | [-4.53, 5.64] | 65 | 33 | 1.95 | 3.52 | PASS |
+| 97 | layer1-expert187 | tokens | 4724 | 0.238 | 512 | 128 | [-3.91, 3.82] | 49 | 33 | 1.89 | 3.03 | PASS |
+| 98 | layer1-expert143 | tokens | 4690 | 0.236 | 512 | 128 | [-5.19, 4.99] | 65 | 33 | 1.89 | 3.06 | PASS |
+| 99 | layer1-expert67 | tokens | 4624 | 0.233 | 512 | 128 | [-3.99, 4.38] | 49 | 33 | 2.13 | 3.05 | PASS |
+| 100 | layer1-expert190 | tokens | 4618 | 0.232 | 512 | 128 | [-5.15, 4.81] | 65 | 33 | 1.73 | 2.51 | PASS |
+| 101 | layer1-expert26 | tokens | 4616 | 0.232 | 512 | 128 | [-4.80, 5.25] | 65 | 33 | 1.88 | 2.95 | PASS |
+| 102 | layer1-expert89 | tokens | 4576 | 0.230 | 512 | 128 | [-4.64, 5.16] | 65 | 33 | 1.90 | 3.61 | PASS |
+| 103 | layer1-expert152 | tokens | 4560 | 0.230 | 512 | 128 | [-6.58, 5.04] | 65 | 33 | 2.00 | 2.95 | PASS |
+| 104 | layer1-expert161 | tokens | 4451 | 0.224 | 512 | 128 | [-4.53, 4.57] | 65 | 33 | 1.77 | 2.59 | PASS |
+| 105 | layer1-expert202 | tokens | 4426 | 0.223 | 512 | 128 | [-4.87, 5.01] | 65 | 33 | 1.96 | 2.75 | PASS |
+| 106 | layer1-expert57 | tokens | 4408 | 0.222 | 512 | 128 | [-4.45, 4.79] | 65 | 33 | 1.79 | 2.91 | PASS |
+| 107 | layer1-expert117 | tokens | 4329 | 0.218 | 512 | 128 | [-4.37, 4.31] | 49 | 33 | 2.18 | 3.78 | PASS |
+| 108 | layer1-expert222 | tokens | 4219 | 0.212 | 512 | 128 | [-5.12, 4.81] | 65 | 33 | 1.60 | 2.39 | PASS |
+| 109 | layer1-expert213 | tokens | 4184 | 0.211 | 512 | 128 | [-5.36, 4.88] | 65 | 33 | 1.69 | 3.04 | PASS |
+| 110 | layer1-expert135 | tokens | 4176 | 0.210 | 512 | 128 | [-5.25, 5.61] | 65 | 33 | 1.80 | 3.20 | PASS |
+| 111 | layer1-expert112 | tokens | 4138 | 0.208 | 512 | 128 | [-5.27, 4.46] | 65 | 33 | 1.92 | 3.15 | PASS |
+| 112 | layer1-expert207 | tokens | 4123 | 0.208 | 512 | 128 | [-4.84, 5.06] | 65 | 33 | 1.72 | 2.41 | PASS |
+| 113 | layer1-expert71 | tokens | 4002 | 0.201 | 512 | 128 | [-4.47, 4.13] | 49 | 33 | 1.99 | 3.10 | PASS |
+| 114 | layer1-expert204 | tokens | 3979 | 0.200 | 512 | 128 | [-5.22, 4.52] | 65 | 33 | 1.91 | 2.84 | PASS |
+| 115 | layer1-expert195 | tokens | 3970 | 0.200 | 512 | 128 | [-4.55, 4.15] | 49 | 33 | 2.04 | 2.98 | PASS |
+| 116 | layer1-expert14 | tokens | 3943 | 0.198 | 512 | 128 | [-4.46, 4.96] | 65 | 33 | 1.85 | 2.88 | PASS |
+| 117 | layer1-expert90 | tokens | 3794 | 0.191 | 512 | 128 | [-4.74, 4.43] | 65 | 33 | 1.72 | 3.43 | PASS |
+| 118 | layer1-expert110 | tokens | 3776 | 0.190 | 512 | 128 | [-4.37, 6.62] | 65 | 33 | 1.99 | 2.82 | PASS |
+| 119 | layer1-expert36 | tokens | 3753 | 0.189 | 512 | 128 | [-4.60, 5.08] | 65 | 33 | 2.03 | 3.21 | PASS |
+| 120 | layer1-expert170 | tokens | 3717 | 0.187 | 512 | 128 | [-5.34, 4.60] | 65 | 33 | 1.68 | 2.79 | PASS |
+| 121 | layer1-expert211 | tokens | 3623 | 0.182 | 512 | 128 | [-4.53, 4.38] | 65 | 33 | 1.93 | 3.36 | PASS |
+| 122 | layer1-expert197 | tokens | 3610 | 0.182 | 512 | 128 | [-4.54, 4.22] | 65 | 33 | 1.88 | 3.10 | PASS |
+| 123 | layer1-expert180 | tokens | 3484 | 0.175 | 512 | 128 | [-4.61, 5.11] | 65 | 33 | 1.75 | 3.52 | PASS |
+| 124 | layer1-expert125 | tokens | 3409 | 0.172 | 512 | 128 | [-3.86, 3.97] | 49 | 33 | 1.92 | 2.90 | PASS |
+| 125 | layer1-expert178 | tokens | 3367 | 0.169 | 512 | 128 | [-4.91, 4.66] | 65 | 33 | 1.68 | 3.06 | PASS |
+| 126 | layer1-expert132 | tokens | 3362 | 0.169 | 512 | 128 | [-4.79, 4.14] | 65 | 33 | 1.69 | 2.58 | PASS |
+| 127 | layer1-expert212 | tokens | 3356 | 0.169 | 512 | 128 | [-4.92, 4.96] | 65 | 33 | 2.17 | 37.62 | PASS |
+| 128 | layer1-expert70 | tokens | 3346 | 0.168 | 512 | 128 | [-5.38, 5.24] | 65 | 33 | 1.98 | 3.19 | PASS |
+| 129 | layer1-expert229 | tokens | 3210 | 0.162 | 512 | 128 | [-4.71, 4.81] | 65 | 33 | 1.77 | 2.85 | PASS |
+| 130 | layer1-expert166 | tokens | 3205 | 0.161 | 512 | 128 | [-4.96, 5.78] | 65 | 33 | 1.77 | 2.62 | PASS |
+| 131 | layer1-expert146 | tokens | 3159 | 0.159 | 512 | 128 | [-4.24, 4.52] | 65 | 33 | 1.73 | 3.18 | PASS |
+| 132 | layer1-expert3 | tokens | 3148 | 0.158 | 512 | 128 | [-4.70, 4.46] | 65 | 33 | 1.85 | 2.68 | PASS |
+| 133 | layer1-expert254 | tokens | 2946 | 0.148 | 512 | 128 | [-4.74, 4.37] | 65 | 33 | 1.74 | 2.51 | PASS |
+| 134 | layer1-expert64 | tokens | 2740 | 0.138 | 512 | 128 | [-4.45, 4.49] | 65 | 33 | 1.80 | 2.55 | PASS |
+| 135 | layer1-expert72 | tokens | 2727 | 0.137 | 512 | 128 | [-5.79, 4.97] | 65 | 33 | 1.98 | 3.22 | PASS |
+| 136 | layer1-expert121 | tokens | 2670 | 0.134 | 512 | 128 | [-5.16, 4.56] | 65 | 33 | 1.74 | 2.65 | PASS |
+| 137 | layer1-expert245 | tokens | 2660 | 0.134 | 512 | 128 | [-5.02, 4.58] | 65 | 33 | 1.78 | 5.11 | PASS |
+| 138 | layer1-expert7 | tokens | 2651 | 0.133 | 512 | 128 | [-4.92, 5.12] | 65 | 33 | 1.81 | 2.52 | PASS |
+| 139 | layer1-expert200 | tokens | 2643 | 0.133 | 512 | 128 | [-4.92, 4.93] | 65 | 33 | 1.84 | 3.07 | PASS |
+| 140 | layer1-expert41 | tokens | 2522 | 0.127 | 512 | 128 | [-5.13, 5.05] | 65 | 33 | 1.89 | 3.05 | PASS |
+| 141 | layer1-expert231 | tokens | 2472 | 0.124 | 512 | 128 | [-5.06, 4.54] | 65 | 33 | 1.87 | 2.93 | PASS |
+| 142 | layer1-expert201 | tokens | 2451 | 0.123 | 512 | 128 | [-4.80, 4.44] | 65 | 33 | 1.75 | 3.13 | PASS |
+| 143 | layer1-expert76 | tokens | 2415 | 0.122 | 512 | 128 | [-6.11, 5.86] | 97 | 33 | 1.79 | 2.69 | PASS |
+| 144 | layer1-expert167 | tokens | 2395 | 0.121 | 512 | 128 | [-4.55, 4.45] | 65 | 33 | 1.79 | 3.07 | PASS |
+| 145 | layer1-expert111 | tokens | 2394 | 0.121 | 512 | 128 | [-4.51, 4.48] | 65 | 33 | 1.92 | 2.60 | PASS |
+| 146 | layer1-expert118 | tokens | 2268 | 0.114 | 512 | 128 | [-4.64, 4.40] | 65 | 33 | 1.74 | 2.97 | PASS |
+| 147 | layer1-expert96 | tokens | 2263 | 0.114 | 512 | 128 | [-4.24, 4.38] | 49 | 33 | 2.03 | 3.29 | PASS |
+| 148 | layer1-expert189 | tokens | 2243 | 0.113 | 512 | 128 | [-4.83, 4.97] | 65 | 33 | 1.86 | 3.64 | PASS |
+| 149 | layer1-expert103 | tokens | 2222 | 0.112 | 512 | 128 | [-4.87, 4.37] | 65 | 33 | 1.84 | 3.03 | PASS |
+| 150 | layer1-expert22 | tokens | 2209 | 0.111 | 512 | 128 | [-4.69, 4.87] | 65 | 33 | 1.72 | 2.92 | PASS |
+| 151 | layer1-expert179 | tokens | 2092 | 0.105 | 512 | 128 | [-4.11, 4.28] | 49 | 33 | 1.88 | 2.99 | PASS |
+| 152 | layer1-expert181 | tokens | 1993 | 0.100 | 512 | 128 | [-4.39, 5.48] | 65 | 33 | 1.85 | 2.96 | PASS |
+| 153 | layer1-expert87 | tokens | 1953 | 0.098 | 512 | 128 | [-5.74, 8.59] | 97 | 33 | 1.58 | 2.88 | PASS |
+| 154 | layer1-expert205 | tokens | 1933 | 0.097 | 512 | 128 | [-4.26, 4.40] | 49 | 33 | 2.00 | 2.76 | PASS |
+| 155 | layer1-expert35 | tokens | 1932 | 0.097 | 512 | 128 | [-4.44, 4.32] | 65 | 33 | 1.72 | 2.74 | PASS |
+| 156 | layer1-expert105 | tokens | 1894 | 0.095 | 512 | 128 | [-4.57, 4.05] | 49 | 33 | 1.96 | 2.86 | PASS |
+| 157 | layer1-expert61 | tokens | 1838 | 0.093 | 512 | 128 | [-4.22, 4.49] | 65 | 33 | 2.01 | 3.25 | PASS |
+| 158 | layer1-expert145 | tokens | 1792 | 0.090 | 512 | 128 | [-5.15, 4.54] | 65 | 33 | 1.88 | 3.06 | PASS |
+| 159 | layer1-expert86 | tokens | 1770 | 0.089 | 512 | 128 | [-4.24, 3.97] | 49 | 33 | 1.92 | 2.83 | PASS |
+| 160 | layer1-expert116 | tokens | 1748 | 0.088 | 512 | 128 | [-4.38, 4.17] | 49 | 33 | 1.98 | 2.98 | PASS |
+| 161 | layer1-expert113 | tokens | 1745 | 0.088 | 512 | 128 | [-5.53, 4.82] | 65 | 33 | 1.69 | 2.62 | PASS |
+| 162 | layer1-expert148 | tokens | 1712 | 0.086 | 512 | 128 | [-5.73, 5.54] | 65 | 33 | 1.90 | 3.03 | PASS |
+| 163 | layer1-expert20 | tokens | 1696 | 0.085 | 512 | 128 | [-5.07, 5.00] | 65 | 33 | 1.84 | 2.61 | PASS |
+| 164 | layer1-expert250 | tokens | 1683 | 0.085 | 512 | 128 | [-4.53, 4.59] | 65 | 33 | 1.85 | 3.28 | PASS |
+| 165 | layer1-expert199 | tokens | 1676 | 0.084 | 512 | 128 | [-4.05, 4.07] | 49 | 33 | 1.92 | 3.38 | PASS |
+| 166 | layer1-expert208 | tokens | 1670 | 0.084 | 512 | 128 | [-4.09, 4.11] | 49 | 33 | 1.88 | 5.13 | PASS |
+| 167 | layer1-expert218 | tokens | 1658 | 0.083 | 512 | 128 | [-4.34, 4.53] | 65 | 33 | 1.80 | 2.83 | PASS |
+| 168 | layer1-expert45 | tokens | 1637 | 0.082 | 512 | 128 | [-4.64, 4.10] | 49 | 33 | 2.05 | 2.73 | PASS |
+| 169 | layer1-expert107 | tokens | 1622 | 0.082 | 512 | 128 | [-7.79, 9.00] | 97 | 33 | 1.75 | 2.65 | PASS |
+| 170 | layer1-expert164 | tokens | 1621 | 0.082 | 512 | 128 | [-5.87, 4.85] | 65 | 33 | 1.81 | 2.81 | PASS |
+| 171 | layer1-expert44 | tokens | 1581 | 0.080 | 512 | 128 | [-4.32, 4.30] | 49 | 33 | 2.16 | 2.92 | PASS |
+| 172 | layer1-expert232 | tokens | 1570 | 0.079 | 512 | 128 | [-4.12, 4.38] | 49 | 33 | 1.99 | 3.23 | PASS |
+| 173 | layer1-expert8 | tokens | 1533 | 0.077 | 512 | 128 | [-4.29, 4.15] | 49 | 33 | 1.92 | 2.88 | PASS |
+| 174 | layer1-expert158 | tokens | 1524 | 0.077 | 512 | 128 | [-4.90, 4.72] | 65 | 33 | 1.73 | 2.94 | PASS |
+| 175 | layer1-expert58 | tokens | 1510 | 0.076 | 512 | 128 | [-5.29, 4.91] | 65 | 33 | 3.23 | 174.76 | PASS |
+| 176 | layer1-expert168 | tokens | 1509 | 0.076 | 512 | 128 | [-6.09, 6.63] | 97 | 33 | 1.85 | 2.87 | PASS |
+| 177 | layer1-expert128 | tokens | 1478 | 0.074 | 512 | 128 | [-4.80, 4.97] | 65 | 33 | 1.68 | 2.83 | PASS |
+| 178 | layer1-expert127 | tokens | 1459 | 0.073 | 512 | 128 | [-4.14, 4.23] | 49 | 33 | 1.96 | 2.89 | PASS |
+| 179 | layer1-expert215 | tokens | 1454 | 0.073 | 512 | 128 | [-4.91, 5.53] | 65 | 33 | 1.80 | 2.75 | PASS |
+| 180 | layer1-expert171 | tokens | 1448 | 0.073 | 512 | 128 | [-4.44, 3.81] | 49 | 33 | 1.96 | 2.73 | PASS |
+| 181 | layer1-expert100 | tokens | 1420 | 0.071 | 512 | 128 | [-4.29, 4.59] | 65 | 33 | 1.78 | 2.88 | PASS |
+| 182 | layer1-expert240 | tokens | 1413 | 0.071 | 512 | 128 | [-4.82, 8.17] | 97 | 33 | 4.53 | 347.09 | PASS |
+| 183 | layer1-expert184 | tokens | 1401 | 0.071 | 512 | 128 | [-4.67, 5.19] | 65 | 33 | 1.85 | 3.18 | PASS |
+| 184 | layer1-expert169 | tokens | 1365 | 0.069 | 512 | 128 | [-4.31, 4.45] | 65 | 33 | 1.86 | 2.99 | PASS |
+| 185 | layer1-expert234 | tokens | 1353 | 0.068 | 512 | 128 | [-4.21, 6.21] | 65 | 33 | 1.67 | 2.95 | PASS |
+| 186 | layer1-expert60 | tokens | 1316 | 0.066 | 512 | 128 | [-4.87, 4.76] | 65 | 33 | 1.83 | 2.99 | PASS |
+| 187 | layer1-expert225 | tokens | 1300 | 0.065 | 512 | 128 | [-4.24, 4.75] | 65 | 33 | 1.73 | 2.56 | PASS |
+| 188 | layer1-expert43 | tokens | 1199 | 0.060 | 512 | 128 | [-4.35, 4.44] | 65 | 33 | 2.85 | 152.43 | PASS |
+| 189 | layer1-expert88 | tokens | 1188 | 0.060 | 512 | 128 | [-4.71, 4.79] | 65 | 33 | 1.93 | 3.26 | PASS |
+| 190 | layer1-expert93 | tokens | 1144 | 0.058 | 512 | 128 | [-4.62, 5.21] | 65 | 33 | 1.78 | 3.77 | PASS |
+| 191 | layer1-expert156 | tokens | 1142 | 0.057 | 512 | 128 | [-4.47, 4.32] | 65 | 33 | 1.77 | 2.86 | PASS |
+| 192 | layer1-expert6 | tokens | 1128 | 0.057 | 512 | 128 | [-4.56, 5.01] | 65 | 33 | 1.80 | 2.60 | PASS |
+| 193 | layer1-expert194 | tokens | 1120 | 0.056 | 512 | 128 | [-5.11, 4.90] | 65 | 33 | 1.83 | 2.87 | PASS |
+| 194 | layer1-expert19 | tokens | 1116 | 0.056 | 512 | 128 | [-4.30, 4.33] | 49 | 33 | 2.02 | 2.91 | PASS |
+| 195 | layer1-expert174 | tokens | 1088 | 0.055 | 512 | 128 | [-4.61, 4.73] | 65 | 33 | 1.71 | 2.66 | PASS |
+| 196 | layer1-expert182 | tokens | 1042 | 0.052 | 512 | 128 | [-4.46, 4.01] | 49 | 33 | 2.05 | 3.29 | PASS |
+| 197 | layer1-expert196 | tokens | 1036 | 0.052 | 512 | 128 | [-5.00, 6.45] | 97 | 33 | 1.55 | 2.44 | PASS |
+| 198 | layer1-expert235 | tokens | 1026 | 0.052 | 512 | 128 | [-5.50, 5.23] | 65 | 33 | 1.90 | 3.37 | PASS |
+| 199 | layer1-expert249 | tokens | 992 | 0.050 | 512 | 128 | [-5.00, 5.56] | 65 | 33 | 1.73 | 2.54 | PASS |
+| 200 | layer1-expert33 | tokens | 991 | 0.050 | 512 | 128 | [-4.70, 5.10] | 65 | 33 | 1.80 | 3.12 | PASS |
+| 201 | layer1-expert139 | tokens | 958 | 0.048 | 512 | 128 | [-5.31, 5.67] | 65 | 33 | 3.48 | 232.84 | PASS |
+| 202 | layer1-expert251 | tokens | 936 | 0.047 | 512 | 128 | [-4.33, 4.66] | 65 | 33 | 1.76 | 2.71 | PASS |
+| 203 | layer1-expert108 | tokens | 931 | 0.047 | 512 | 128 | [-4.94, 5.39] | 65 | 33 | 1.87 | 2.59 | PASS |
+| 204 | layer1-expert37 | tokens | 904 | 0.046 | 512 | 128 | [-4.51, 5.00] | 65 | 33 | 1.79 | 2.85 | PASS |
+| 205 | layer1-expert126 | tokens | 863 | 0.043 | 512 | 128 | [-4.41, 4.75] | 65 | 33 | 1.65 | 2.32 | PASS |
+| 206 | layer1-expert160 | tokens | 855 | 0.043 | 512 | 128 | [-4.64, 4.22] | 65 | 33 | 1.73 | 2.73 | PASS |
+| 207 | layer1-expert104 | tokens | 840 | 0.042 | 512 | 128 | [-4.45, 4.55] | 65 | 33 | 1.73 | 2.96 | PASS |
+| 208 | layer1-expert23 | tokens | 837 | 0.042 | 512 | 128 | [-4.39, 4.45] | 65 | 33 | 1.74 | 2.95 | PASS |
+| 209 | layer1-expert31 | tokens | 820 | 0.041 | 512 | 128 | [-4.28, 4.22] | 49 | 33 | 1.90 | 3.18 | PASS |
+| 210 | layer1-expert177 | tokens | 812 | 0.041 | 512 | 128 | [-4.83, 5.16] | 65 | 33 | 1.76 | 2.65 | PASS |
+| 211 | layer1-expert236 | tokens | 804 | 0.040 | 512 | 128 | [-3.79, 4.43] | 49 | 33 | 2.03 | 3.23 | PASS |
+| 212 | layer1-expert12 | tokens | 783 | 0.039 | 512 | 128 | [-5.47, 6.01] | 65 | 33 | 1.86 | 6.11 | PASS |
+| 213 | layer1-expert223 | tokens | 770 | 0.039 | 512 | 128 | [-4.94, 4.46] | 65 | 33 | 1.70 | 2.97 | PASS |
+| 214 | layer1-expert81 | tokens | 752 | 0.038 | 512 | 128 | [-4.41, 4.41] | 65 | 33 | 1.80 | 3.13 | PASS |
+| 215 | layer1-expert122 | tokens | 688 | 0.035 | 512 | 128 | [-4.82, 5.43] | 65 | 33 | 1.83 | 3.19 | PASS |
+| 216 | layer1-expert206 | tokens | 684 | 0.034 | 512 | 128 | [-5.15, 4.76] | 65 | 33 | 1.84 | 3.08 | PASS |
+| 217 | layer1-expert230 | tokens | 679 | 0.034 | 512 | 128 | [-4.89, 4.56] | 65 | 33 | 1.74 | 2.82 | PASS |
+| 218 | layer1-expert49 | tokens | 668 | 0.034 | 512 | 128 | [-4.81, 4.43] | 65 | 33 | 1.92 | 3.68 | PASS |
+| 219 | layer1-expert34 | tokens | 639 | 0.032 | 511 | 128 | [-4.02, 4.09] | 49 | 33 | 2.01 | 3.02 | PASS |
+| 220 | layer1-expert191 | tokens | 618 | 0.031 | 490 | 128 | [-5.11, 5.07] | 65 | 33 | 1.78 | 2.92 | PASS |
+| 221 | layer1-expert173 | tokens | 610 | 0.031 | 482 | 128 | [-3.74, 4.18] | 49 | 33 | 2.03 | 2.86 | PASS |
+| 222 | layer1-expert219 | tokens | 610 | 0.031 | 482 | 128 | [-5.08, 5.90] | 65 | 33 | 1.93 | 3.73 | PASS |
+| 223 | layer1-expert237 | tokens | 568 | 0.029 | 440 | 128 | [-5.36, 5.07] | 65 | 33 | 1.67 | 2.66 | PASS |
+| 224 | layer1-expert40 | tokens | 534 | 0.027 | 406 | 128 | [-4.11, 4.45] | 49 | 33 | 2.01 | 3.20 | PASS |
+| 225 | layer1-expert69 | tokens | 531 | 0.027 | 403 | 128 | [-4.46, 5.22] | 65 | 33 | 1.82 | 2.78 | PASS |
+| 226 | layer1-expert192 | tokens | 513 | 0.026 | 385 | 128 | [-5.97, 4.68] | 65 | 33 | 1.83 | 2.54 | PASS |
+| 227 | layer1-expert29 | tokens | 492 | 0.025 | 364 | 128 | [-5.72, 6.03] | 97 | 33 | 8.98 | 678.06 | FAIL |
+| 228 | layer1-expert136 | tokens | 488 | 0.025 | 360 | 128 | [-4.21, 4.37] | 49 | 33 | 1.93 | 2.92 | PASS |
+| 229 | layer1-expert98 | tokens | 455 | 0.023 | 327 | 128 | [-4.56, 4.88] | 65 | 33 | 1.67 | 2.31 | PASS |
+| 230 | layer1-expert39 | tokens | 443 | 0.022 | 315 | 128 | [-5.77, 5.75] | 65 | 33 | 1.80 | 3.29 | PASS |
+| 231 | layer1-expert92 | tokens | 433 | 0.022 | 305 | 128 | [-5.77, 5.07] | 65 | 33 | 1.71 | 2.50 | PASS |
+| 232 | layer1-expert16 | tokens | 428 | 0.022 | 300 | 128 | [-4.29, 4.19] | 49 | 33 | 1.92 | 3.03 | PASS |
+| 233 | layer1-expert252 | tokens | 425 | 0.021 | 297 | 128 | [-3.80, 4.87] | 65 | 33 | 1.87 | 2.69 | PASS |
+| 234 | layer1-expert165 | tokens | 418 | 0.021 | 290 | 128 | [-4.42, 4.60] | 65 | 33 | 1.68 | 2.50 | PASS |
+| 235 | layer1-expert42 | tokens | 406 | 0.020 | 278 | 128 | [-4.36, 4.45] | 65 | 33 | 1.79 | 2.96 | PASS |
+| 236 | layer1-expert53 | tokens | 400 | 0.020 | 272 | 128 | [-4.62, 4.32] | 65 | 33 | 1.69 | 2.52 | PASS |
+| 237 | layer1-expert17 | tokens | 340 | 0.017 | 212 | 128 | [-5.10, 6.55] | 97 | 33 | 2.87 | 156.20 | PASS |
+| 238 | layer1-expert238 | tokens | 332 | 0.017 | 204 | 128 | [-4.60, 3.80] | 49 | 33 | 1.93 | 3.17 | PASS |
+| 239 | layer1-expert38 | tokens | 296 | 0.015 | 168 | 128 | [-3.87, 3.91] | 49 | 33 | 1.79 | 3.14 | PASS |
+| 240 | layer1-expert137 | routed 4-token windows | 202 | 0.010 | 512 | 128 | [-4.97, 4.66] | 65 | 33 | 1.74 | 2.34 | PASS |
+| 241 | layer1-expert188 | routed 4-token windows | 198 | 0.010 | 512 | 128 | [-4.75, 4.29] | 65 | 33 | 1.74 | 2.58 | PASS |
+| 242 | layer1-expert11 | routed 4-token windows | 197 | 0.010 | 512 | 128 | [-4.40, 4.52] | 65 | 33 | 1.61 | 2.41 | PASS |
+| 243 | layer1-expert30 | routed 4-token windows | 174 | 0.009 | 512 | 128 | [-4.38, 4.61] | 65 | 33 | 1.74 | 2.46 | PASS |
+| 244 | layer1-expert18 | routed 4-token windows | 151 | 0.008 | 512 | 128 | [-4.81, 3.99] | 49 | 33 | 1.98 | 3.28 | PASS |
+| 245 | layer1-expert10 | routed 4-token windows | 133 | 0.007 | 512 | 128 | [-3.95, 4.42] | 49 | 33 | 1.90 | 2.95 | PASS |
+| 246 | layer1-expert27 | routed 4-token windows | 130 | 0.007 | 512 | 128 | [-3.90, 3.92] | 49 | 33 | 1.93 | 2.89 | PASS |
+| 247 | layer1-expert106 | routed 4-token windows | 121 | 0.006 | 512 | 128 | [-4.85, 4.35] | 65 | 33 | 1.60 | 2.38 | PASS |
+| 248 | layer1-expert75 | routed 4-token windows | 120 | 0.006 | 512 | 128 | [-4.51, 4.25] | 65 | 33 | 1.70 | 2.55 | PASS |
+| 249 | layer1-expert142 | routed 4-token windows | 77 | 0.004 | 512 | 128 | [-4.03, 4.47] | 49 | 33 | 2.02 | 3.30 | PASS |
+| 250 | layer1-expert216 | routed 4-token windows | 48 | 0.002 | 512 | 128 | [-4.20, 4.43] | 49 | 33 | 2.11 | 3.09 | PASS |
+| 251 | layer1-expert172 | routed 4-token windows | 39 | 0.002 | 512 | 128 | [-3.88, 3.91] | 49 | 33 | 1.90 | 2.72 | PASS |
+| 252 | layer1-expert2 | routed 4-token windows | 1 | 0.000 | 512 | 128 | [-3.79, 4.01] | 49 | 33 | 2.13 | 3.05 | PASS |
+| 253 | layer1-expert203 | routed 4-token windows | 1 | 0.000 | 512 | 128 | [-4.39, 4.22] | 49 | 33 | 2.22 | 3.30 | PASS |
+| 254 | layer1-expert244 | routed 4-token windows | 1 | 0.000 | 512 | 128 | [-4.17, 3.87] | 49 | 33 | 2.13 | 2.79 | PASS |
+| 255 | layer1-expert78 | routed 4-token windows | 0 | 0.000 | 512 | 128 | [-4.25, 3.90] | 49 | 33 | 2.15 | 2.94 | PASS |
+| 256 | layer1-expert183 | routed 4-token windows | 0 | 0.000 | 512 | 128 | [-4.43, 3.72] | 49 | 33 | 2.17 | 3.08 | PASS |
+
+256 pass, 1 fail, 0 unverifiable of 257 blocks; analog error over blocks: mean 1.92%, median 1.85%, worst 8.98%; 1202s
+(* = population code did not reach its fitting tolerance)
+GATE FAIL
+Command exited with non-zero status 1
+	Command being timed: "sudo -n systemd-run --scope -q -p MemoryMax=3G -p CPUQuota=600% --uid=1000 --gid=1000 nice -n 10 ionice -c3 env RAYON_NUM_THREADS=6 /var/lib/evelyn-qwen4/bin/evelyn-verify-experts /var/lib/evelyn-qwen4/gguf/Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf 1 aarnn-transfer-curves.json lif all 512 128 2.0 0 l1-all.json"
+	User time (seconds): 4147.10
+	System time (seconds): 77.31
+	Percent of CPU this job got: 307%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 22:52.24
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 477248
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 11
+	Minor (reclaiming a frame) page faults: 143121
+	Voluntary context switches: 4685
+	Involuntary context switches: 12423
+	Swaps: 0
+	File system inputs: 1825992
+	File system outputs: 3456
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 65536
+	Exit status: 1
+2026-12-10T16:08:27Z exit 0

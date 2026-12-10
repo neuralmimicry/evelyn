@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 enum Kv {
     U32(u32),
     Str(&'static str),
+    I32s(Vec<i32>),
 }
 
 struct T {
@@ -52,6 +53,14 @@ fn write_gguf(path: &Path, kv: &[(&str, Kv)], tensors: &[T]) {
             Kv::Str(s) => {
                 b.extend(8u32.to_le_bytes());
                 put_str(&mut b, s);
+            }
+            Kv::I32s(v) => {
+                b.extend(9u32.to_le_bytes());
+                b.extend(5u32.to_le_bytes());
+                b.extend((v.len() as u64).to_le_bytes());
+                for x in v {
+                    b.extend(x.to_le_bytes());
+                }
             }
         }
     }
@@ -353,4 +362,304 @@ fn dense_checkpoints_stay_runtime_ready() {
     assert_eq!(c.conversion, Conversion::DenseLayers);
     assert!(c.runtime_ready(), "{:?}", c.runtime_gaps);
     std::fs::remove_dir_all(&dir).ok();
+}
+
+/// Deterministic pseudo-random values in `[-scale, scale)`.
+fn noise(seed: u64, scale: f32) -> impl Fn(usize) -> f32 {
+    move |i| {
+        let mut x = (i as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            ^ seed.wrapping_mul(0xD1B5_4A32_D192_ED03);
+        x ^= x >> 31;
+        x = x.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        x ^= x >> 29;
+        ((x >> 40) as f32 / (1u64 << 24) as f32 * 2.0 - 1.0) * scale
+    }
+}
+
+const HC_WIDTH: u64 = 16;
+const HC_HIDDEN: u64 = 8;
+const HC_EXPERTS: u64 = 4;
+const HC_STREAMS: u64 = 2;
+const HC_RANK: u64 = 4;
+const HC_UNUSED: u64 = 64;
+const HC_VOCAB: u64 = 2048;
+
+/// A one-layer `qwen4exp`-style checkpoint with hyper-connections (fused
+/// `hc_ffn_down_inject`), a router, four experts and a gated shared expert,
+/// all with smooth random weights, large enough to fit expert meshes.
+fn hc_moe_checkpoint(path: &Path) {
+    let (w, h, e, hc, r) = (HC_WIDTH, HC_HIDDEN, HC_EXPERTS, HC_STREAMS, HC_RANK);
+    let norm = noise(2, 0.2);
+    write_gguf(
+        path,
+        &[
+            ("general.architecture", Kv::Str("qwen4exp")),
+            ("qwen4exp.block_count", Kv::U32(1)),
+            ("qwen4exp.expert_used_count", Kv::U32(2)),
+            ("qwen4exp.hyper_connection.count", Kv::U32(hc as u32)),
+            // The last HC_UNUSED rows are unused (type 5), like Qwen4's [PAD] rows.
+            (
+                "tokenizer.ggml.token_type",
+                Kv::I32s(
+                    (0..HC_VOCAB)
+                        .map(|t| if t >= HC_VOCAB - HC_UNUSED { 5 } else { 1 })
+                        .collect(),
+                ),
+            ),
+        ],
+        &[
+            t("token_embd.weight", &[w, HC_VOCAB], noise(1, 1.0)),
+            t("blk.0.hc_ffn_norm.weight", &[w, hc], move |i| 1.0 + norm(i)),
+            t(
+                "blk.0.hc_ffn_down_inject.weight",
+                &[w * hc, r + hc],
+                noise(3, 0.3),
+            ),
+            t("blk.0.hc_ffn_up.weight", &[r, w * hc], noise(4, 0.5)),
+            t("blk.0.ffn_gate_inp.weight", &[w, e], noise(5, 1.0)),
+            t("blk.0.ffn_gate_exps.weight", &[w, h, e], noise(6, 0.4)),
+            t("blk.0.ffn_up_exps.weight", &[w, h, e], noise(7, 0.4)),
+            t("blk.0.ffn_down_exps.weight", &[h, w, e], noise(8, 0.4)),
+            t("blk.0.ffn_gate_shexp.weight", &[w, h], noise(9, 0.4)),
+            t("blk.0.ffn_up_shexp.weight", &[w, h], noise(10, 0.4)),
+            t("blk.0.ffn_down_shexp.weight", &[h, w], noise(11, 0.4)),
+            t("blk.0.ffn_gate_inp_shexp.weight", &[w], noise(12, 0.4)),
+        ],
+    );
+}
+
+#[test]
+fn hyper_connection_proxy_splits_the_fused_down_inject_matrix() {
+    use evelyn::dense::Dense;
+    use evelyn::hc::{HcMixer, init};
+    use evelyn::import::{FfnInputProxy, ffn_input_proxy};
+    let dir = tmp("hc-proxy");
+    std::fs::create_dir_all(&dir).unwrap();
+    let p = dir.join("hc.gguf");
+    hc_moe_checkpoint(&p);
+    let mut g = Gguf::open(&p).unwrap();
+    let proxy = ffn_input_proxy(&mut g, 0).unwrap();
+    let FfnInputProxy::HyperConnection(m) = &proxy else {
+        panic!("expected a hyper-connection proxy");
+    };
+    assert_eq!((m.streams, m.width, m.rank()), (2, 16, 4));
+    // The same mixer built from separate down and inject matrices.
+    let wide = (HC_WIDTH * HC_STREAMS) as usize;
+    let fused = g.tensor_f32("blk.0.hc_ffn_down_inject.weight").unwrap();
+    let rank = HC_RANK as usize;
+    let separate = HcMixer {
+        streams: 2,
+        width: 16,
+        norm: g.tensor_f32("blk.0.hc_ffn_norm.weight").unwrap(),
+        down: Dense::new(wide, rank, fused[..rank * wide].to_vec(), vec![0.0; rank]),
+        up: Dense::new(
+            rank,
+            wide,
+            g.tensor_f32("blk.0.hc_ffn_up.weight").unwrap(),
+            vec![0.0; wide],
+        ),
+        inject: Some(Dense::new(
+            wide,
+            2,
+            fused[rank * wide..].to_vec(),
+            vec![0.0; 2],
+        )),
+        eps: 1e-6,
+    };
+    let emb = g
+        .tensor_rows_f32("token_embd.weight", &[7])
+        .unwrap()
+        .remove(0);
+    let want = separate.mix(&init(&emb, 2));
+    assert_eq!(proxy.apply(&emb), want.mixed);
+    assert_eq!(m.mix(&init(&emb, 2)), want);
+    assert_eq!(want.inject.as_ref().map(Vec::len), Some(2));
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn expert_meshes_are_fitted_and_checked_on_routed_proxy_inputs() {
+    use evelyn::curve::MeasuredCurve;
+    use evelyn::experts::{CheckSettings, check_blocks, route_pool, token_pool};
+    use evelyn::import::ffn_input_proxy;
+    let dir = tmp("hc-experts");
+    std::fs::create_dir_all(&dir).unwrap();
+    let p = dir.join("hc.gguf");
+    hc_moe_checkpoint(&p);
+    let mut g = Gguf::open(&p).unwrap();
+    let proxy = ffn_input_proxy(&mut g, 0).unwrap();
+    let pool = token_pool(HC_VOCAB as usize, HC_VOCAB as usize, 1);
+    let routed = route_pool(&mut g, 0, &proxy, pool).unwrap();
+    // Every token is routed to exactly k = 2 experts, as `route` chooses.
+    let total: usize = routed.routed.iter().map(Vec::len).sum();
+    assert_eq!(total, 2 * HC_VOCAB as usize);
+    let router = import_router(&mut g, 0).unwrap();
+    for tok in [0u32, 5, 1000, 2047] {
+        let emb = g
+            .tensor_rows_f32("token_embd.weight", &[tok as u64])
+            .unwrap()
+            .remove(0);
+        for (e, _) in route(&router, &proxy.apply(&emb), 2) {
+            assert!(routed.routed[e].binary_search(&tok).is_ok());
+        }
+    }
+    let ranking = routed.ranking();
+    assert!(
+        ranking
+            .windows(2)
+            .all(|w| { routed.routed[w[0]].len() >= routed.routed[w[1]].len() })
+    );
+
+    let curves = MeasuredCurve::load_all(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("data/aarnn-transfer-curves.json"),
+    )
+    .unwrap();
+    let lif = curves.iter().find(|c| c.neuron == "lif").unwrap();
+    let settings = CheckSettings {
+        calibration: 256,
+        held_out: 32,
+        min_calibration: 64,
+        headroom: 2.0,
+    };
+    let mut blocks = vec![FfnBlock::Shared];
+    blocks.extend((0..HC_EXPERTS as usize).map(FfnBlock::Expert));
+    let results = check_blocks(&p, &routed, &proxy, &blocks, lif, settings, &|_| {});
+    assert_eq!(results.len(), blocks.len());
+    for (b, r) in blocks.iter().zip(&results) {
+        let c = r.as_ref().unwrap();
+        assert_eq!(c.block, *b);
+        assert_eq!((c.held_out, c.calibration.min(256)), (32, c.calibration));
+        assert!(c.gate_met && c.up_met, "{c:?}");
+        assert!(c.analog_mean < 0.05, "{b:?}: {}", c.analog_mean);
+        assert!(c.analog_max >= c.analog_mean && c.analog_max >= c.analog_median);
+        // The worst input's diagnostics describe the input that scored max.
+        let w = c.worst;
+        assert!(w.index < c.held_out);
+        assert_eq!(c.worst_tokens.len(), 1);
+        assert!(routed.candidates(*b).contains(&c.worst_tokens[0]));
+        assert!(w.reference_rms > 0.0 && w.median_reference_rms > 0.0);
+        assert!((w.rmse / w.reference_rms - c.analog_max).abs() <= 1e-4 * c.analog_max.max(1.0));
+        assert!(w.gate_clipped + w.up_clipped <= 2 * HC_HIDDEN as usize);
+        assert!(c.near_silent <= c.held_out);
+        assert!(c.near_silent > 0 || c.mean_without_near_silent == c.analog_mean);
+    }
+    // Too few routed tokens is reported, not fitted.
+    let strict = CheckSettings {
+        min_calibration: HC_VOCAB as usize,
+        ..settings
+    };
+    let r = check_blocks(&p, &routed, &proxy, &blocks[1..2], lif, strict, &|_| {});
+    assert!(r[0].as_ref().unwrap_err().contains("routed proxy tokens"));
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn rarely_routed_experts_get_inputs_from_their_routing_region() {
+    use evelyn::experts::{
+        CheckSettings, WalkSettings, check_windows, route_pool, routed_windows, router_margin,
+        token_margins, token_pool,
+    };
+    use evelyn::import::{ffn_input_proxy, route};
+    let dir = tmp("hc-walks");
+    std::fs::create_dir_all(&dir).unwrap();
+    let p = dir.join("hc.gguf");
+    hc_moe_checkpoint(&p);
+    let mut g = Gguf::open(&p).unwrap();
+    let proxy = ffn_input_proxy(&mut g, 0).unwrap();
+    let pool = token_pool(HC_VOCAB as usize, HC_VOCAB as usize, 1);
+    let routed = route_pool(&mut g, 0, &proxy, pool.clone()).unwrap();
+    let rare = *routed.ranking().last().unwrap();
+    let margins = token_margins(&mut g, 0, &proxy, &pool, &[rare]).unwrap();
+    // A token's margin is positive exactly when the router chooses the expert.
+    let router = import_router(&mut g, 0).unwrap();
+    for (t, m) in margins[0].iter().enumerate().step_by(97) {
+        assert_eq!(
+            *m > 0.0,
+            routed.routed[rare].binary_search(&(t as u32)).is_ok()
+        );
+        let emb = g
+            .tensor_rows_f32("token_embd.weight", &[t as u64])
+            .unwrap()
+            .remove(0);
+        let logits = evelyn::dense::MatVec::matvec(&router, &proxy.apply(&emb));
+        assert_eq!(router_margin(&logits, rare, 2), *m);
+    }
+    let s = WalkSettings {
+        affinity: 64,
+        uniform: 64,
+        per_walk: 16,
+        max_steps: 20_000,
+        ..WalkSettings::default()
+    };
+    let (calib, held, stats) = routed_windows(&mut g, 0, &proxy, rare, &margins[0], &s).unwrap();
+    assert_eq!(stats.walks, 10);
+    assert_eq!(stats.walks_started, 10, "{stats:?}");
+    assert_eq!((calib.len(), held.len()), (8 * 16, 2 * 16));
+    // Every window is routed to the expert, and held-out windows share no
+    // token with calibration windows.
+    let cal_tokens: std::collections::HashSet<u32> = calib.iter().flatten().copied().collect();
+    for w in calib.iter().chain(&held) {
+        assert_eq!(w.len(), 4);
+        let x = evelyn::experts::window_inputs(&mut g, &proxy, std::slice::from_ref(w)).unwrap();
+        assert!(route(&router, &x[0], 2).iter().any(|c| c.0 == rare));
+    }
+    assert!(held.iter().flatten().all(|t| !cal_tokens.contains(t)));
+    let curves = evelyn::curve::MeasuredCurve::load_all(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("data/aarnn-transfer-curves.json"),
+    )
+    .unwrap();
+    let lif = curves.iter().find(|c| c.neuron == "lif").unwrap();
+    let cs = CheckSettings {
+        calibration: 512,
+        held_out: 32,
+        min_calibration: 64,
+        headroom: 2.0,
+    };
+    let c = check_windows(&mut g, 0, rare, 0, &proxy, &calib, &held, lif, cs, 4).unwrap();
+    assert_eq!((c.calibration, c.held_out), (128, 32));
+    assert!(held.contains(&c.worst_tokens), "{:?}", c.worst_tokens);
+    assert!(c.analog_mean < 0.05, "{c:?}");
+    assert!(c.proxy.contains("windows"));
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn unused_tokens_are_left_out_of_proxy_inputs() {
+    use evelyn::experts::{
+        WalkSettings, drop_unused_tokens, route_pool, routed_windows, token_margins, token_pool,
+    };
+    use evelyn::import::ffn_input_proxy;
+    let dir = tmp("hc-unused");
+    std::fs::create_dir_all(&dir).unwrap();
+    let p = dir.join("hc.gguf");
+    hc_moe_checkpoint(&p);
+    let mut g = Gguf::open(&p).unwrap();
+    let used = (HC_VOCAB - HC_UNUSED) as u32;
+    let (pool, dropped) =
+        drop_unused_tokens(&g, token_pool(HC_VOCAB as usize, HC_VOCAB as usize, 1));
+    assert_eq!(dropped, HC_UNUSED as usize);
+    assert_eq!(pool, (0..used).collect::<Vec<u32>>());
+    // A checkpoint without token types keeps every token.
+    let plain = moe_checkpoint(&dir.join("plain"), "qwen35moe", vec![]);
+    let (all, none) = drop_unused_tokens(&Gguf::open(&plain).unwrap(), vec![0, 1, 2]);
+    assert_eq!((all, none), (vec![0, 1, 2], 0));
+    // Walks never place an excluded token in a window.
+    let proxy = ffn_input_proxy(&mut g, 0).unwrap();
+    let routed = route_pool(&mut g, 0, &proxy, pool.clone()).unwrap();
+    let rare = *routed.ranking().last().unwrap();
+    let margins = token_margins(&mut g, 0, &proxy, &pool, &[rare]).unwrap();
+    let mut by_token = vec![f32::NEG_INFINITY; HC_VOCAB as usize];
+    for (&t, &m) in pool.iter().zip(&margins[0]) {
+        by_token[t as usize] = m;
+    }
+    let s = WalkSettings {
+        affinity: 64,
+        uniform: 64,
+        per_walk: 16,
+        max_steps: 20_000,
+        ..WalkSettings::default()
+    };
+    let (calib, held, _) = routed_windows(&mut g, 0, &proxy, rare, &by_token, &s).unwrap();
+    assert!(!calib.is_empty() && !held.is_empty());
+    assert!(calib.iter().chain(&held).flatten().all(|&t| t < used));
 }

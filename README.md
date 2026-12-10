@@ -40,6 +40,17 @@ cargo run --release --bin evelyn-inspect -- Qwen4-35B-A3B-Q4_K_M-00001-of-00003.
 cargo run --release --bin evelyn-export-mesh -- Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf 0:17 curves.json lif mesh-l0-e17
 ```
 
+The stage Q4-2 gate fits the expert meshes of one layer on the proxy inputs
+its router sends to each expert and checks them on held-out routed inputs:
+the shared expert plus the 16 most-routed experts, `all` of them, or listed
+experts (`e168,e1`):
+
+```
+cargo run --release --bin evelyn-verify-experts -- Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf 0 data/aarnn-transfer-curves.json lif 16
+cargo run --release --bin evelyn-verify-experts -- Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf 0 data/aarnn-transfer-curves.json lif all 512 128 2.0 0 report.json
+cargo run --release --bin evelyn-verify-experts -- Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf 0 data/aarnn-transfer-curves.json lif e168,e1
+```
+
 `evelyn-serve` does not run Qwen4 yet: it refuses the checkpoint and lists the
 missing runtime features. The staged plan is in the "Qwen4" section of
 `docs/ARCHITECTURE.md`.

@@ -4,6 +4,8 @@
 //! expert `E` / the shared expert of a mixture-of-experts layer (Qwen4).
 //! Expert calibration inputs are the proxy inputs the layer's router sends
 //! to that expert, so each expert mesh is fitted on its own input range.
+//! Proxy inputs are token embeddings through the layer's own pre-FFN
+//! transform (RMSNorm, or the hyper-connection mixer for Qwen4).
 //!
 //! Stage 3b, Evelyn side. The tool:
 //! 1. imports one real feed-forward block (a layer, or one expert);
@@ -17,8 +19,9 @@
 //! scores its output.
 
 use evelyn::curve::MeasuredCurve;
+use evelyn::experts::drop_unused_tokens;
 use evelyn::gguf::Gguf;
-use evelyn::import::{FfnBlock, import_block, import_router, moe_layout, rms_norm, route};
+use evelyn::import::{FfnBlock, ffn_input_proxy, import_block, import_router, moe_layout, route};
 use evelyn::mesh::{analog_output, export, plan, write_f32};
 use evelyn::{Rng, relative_error};
 use std::path::Path;
@@ -46,22 +49,28 @@ fn run(a: &[String]) -> Result<(), String> {
         .ok_or_else(|| format!("no curve labelled {}", a[4]))?;
     let mut g = Gguf::open(&a[1]).map_err(|e| format!("open: {e}"))?;
     let ffn = import_block(&mut g, layer, block).map_err(|e| format!("import: {e}"))?;
+    let input = ffn_input_proxy(&mut g, layer).map_err(|e| format!("ffn input: {e}"))?;
+    println!("proxy inputs: {}", input.describe());
     let vocab = g
         .tensors
         .get("token_embd.weight")
         .ok_or("no token_embd.weight")?
         .dims[1];
+    // Proxy tokens: the vocabulary without rows marked unused.
+    let (tokens, _) = drop_unused_tokens(&g, (0..vocab as u32).collect());
+    if tokens.is_empty() {
+        return Err("every token is marked unused".into());
+    }
     let mut rng = Rng::new(2026);
     let need = calibration + samples;
     let mut proxy = |g: &mut Gguf, n: usize| -> Result<Vec<Vec<f32>>, String> {
-        let ids: Vec<u64> = (0..n).map(|_| rng.next_u64() % vocab).collect();
+        let ids: Vec<u64> = (0..n)
+            .map(|_| tokens[(rng.next_u64() % tokens.len() as u64) as usize] as u64)
+            .collect();
         let emb = g
             .tensor_rows_f32("token_embd.weight", &ids)
             .map_err(|e| format!("embeddings: {e}"))?;
-        Ok(emb
-            .iter()
-            .map(|e| rms_norm(e, ffn.norm.as_deref(), ffn.norm_eps))
-            .collect())
+        Ok(emb.iter().map(|e| input.apply(e)).collect())
     };
     let xs: Vec<Vec<f32>> = match block {
         FfnBlock::Expert(e) => {

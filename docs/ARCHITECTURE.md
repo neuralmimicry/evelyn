@@ -232,6 +232,12 @@ layer:
 - `evelyn-export-mesh <gguf> N:E ...` calibrates an expert mesh on the proxy
   inputs that the router sends to that expert, so each mesh is fitted on its
   own input range.
+- `evelyn::hc` is the hyper-connection mixer and combine step of the llama.cpp
+  b13141 graph. `import::ffn_input_proxy` uses each layer's own `hc_ffn`
+  mixer to turn a token embedding into a proxy FFN input.
+- `evelyn-verify-experts <gguf> N <curves> lif [16|all]` is the Q4-2 gate:
+  it fits every chosen expert mesh on routed calibration inputs and scores it
+  on held-out routed inputs (see "Q4-2 method and results").
 - `evelyn-inspect` reports the conversion layout and the runtime gaps; run on
   the real Qwen4 header it reports 40 MoE layers of 256 experts, 3.01 GiB of
   f32 mesh weights per layer and 4,608 hidden units active per token.
@@ -267,10 +273,103 @@ Gail's text chats.
 | Step | Deliverable | Gate |
 |---|---|---|
 | Q4-1 | Split GGUF, IQ4_NL, expert import, routed expert calibration, runtime refusal with reasons | Unit tests (synthetic split MoE checkpoint); real Qwen4 header inspected. **Done in this change.** |
-| Q4-2 | Expert meshes for layers 0 and 1 on proxy inputs | Analog error < 5% on held-out routed inputs for the shared expert and the 16 most-routed experts of each layer, then for all 256 |
+| Q4-2 | Expert meshes for layers 0 and 1 on proxy inputs | Analog error < 5% on held-out routed inputs for the shared expert and the 16 most-routed experts of each layer, then for all 256. **Shared + top 16: PASS in both layers (worst 2.44 %). All 256: layer 0 PASS (257/257, worst 4.82 %); layer 1 256/257, one near-silent never-trained input (see "Q4-2 method and results"); owner decision open.** |
 | Q4-3 | Runtime support for items 1-5 above | Dense greedy output identical to llama.cpp b13141 for 32 tokens (the same parity gate as Qwen 3.5) |
 | Q4-4 | Expert-bank knowledge regions: one `aarnn-knowledge-serve` process hosts many meshes keyed by expert (aarnn_rust change), while Evelyn keeps the router | Real-activation calibration, then ΔPPL < 5% with layers 0-1 on AARNN, zero dense fallbacks |
 | Q4-5 | Gail provider `evelyn/qwen4-35b-a3b-aarnn`, shadow first | The Stage 5 gate: 200 governed chats, quality spot-checks, no regression |
+
+### Q4-2 method and results
+
+**Proxy inputs.** In the full model an FFN sees the residual after attention,
+mixed by the layer's `hc_ffn` mixer. Q4-2 has no runtime yet, so it uses a
+proxy: the token embedding, replicated over the four streams as
+`hc::init` does, mixed by the layer's own `hc_ffn` mixer (per-stream RMS
+norm, rank-256 mix, sigmoid gates). That is the input the layer would get if
+attention and earlier layers added nothing. Real activations are the Q4-4
+calibration step.
+
+**Routing.** Every vocabulary token except the 243 rows that the GGUF marks
+unused (`[PAD…]`, which never occur in text) is routed through the layer's
+router (top 8 by logit): 248,077 tokens. Experts are ranked by how many
+tokens they receive.
+
+**Fit and check.** For each block, its routed tokens are shuffled and split
+into 128 held-out and up to 512 calibration inputs, which never overlap. The
+mesh is planned on the calibration inputs with the measured AARNN LIF curve
+(`lif` in `data/aarnn-transfer-curves.json`, measured in Stage 3a) and
+2x range headroom. Its analog (infinite-time) output is then compared with
+the exact block on the held-out inputs. The score is the mean per-input
+relative error. The shared expert sees every token, so it draws from the
+whole vocabulary.
+
+**Rarely routed experts.** Some experts are almost never chosen for a single
+token embedding. They respond to features that context builds up. An expert
+with fewer than 256 routed tokens (128 held-out + 128 calibration) gets its
+inputs from its own routing region instead: 4-token context windows (the
+mean of their embeddings, through the same `hc_ffn` proxy). A greedy search
+on the expert's router margin finds a starting window, and a Metropolis walk
+then swaps one token at a time. A window is kept only while the router still
+chooses the expert. Eight walks give 512 calibration windows; two walks over
+a disjoint token set give 128 held-out windows, so no held-out window shares a
+token with a calibration window.
+
+**Gate.** Every block's mean held-out analog error is below 5 %.
+
+**Results** (10 Dec 2026; ggml-org Q4_K_M, revision a13293c9; run on qc03).
+The reports, with every block's numbers, are in `docs/evidence/qwen4-q4-2/`.
+
+| Layer | Shared + 16 most-routed experts | All 256 experts + shared |
+|---|---|---|
+| 0 | 17/17 pass; worst mean 2.44 % (shared) | **257/257 pass**: mean 1.88 %, median 1.77 %, 95th percentile 2.59 %, worst 4.82 % |
+| 1 | 17/17 pass; worst mean 1.95 % (expert 134) | **256/257 pass**: mean 1.87 %, median 1.84 %, 95th percentile 2.08 %, worst 5.38 % (expert 196, fail) |
+
+Every population code met its fitting tolerance (49-129 gate units, 33 up
+units per hidden neuron). Single tokens reach 4 layer-0 experts fewer than
+256 times (0-6 tokens) and 17 layer-1 experts (0-201 tokens). For all 21,
+every routing-region walk started (10 of 10). They score 1.61-2.29 %.
+
+**Gate status.** The first part of the gate (shared + 16 most-routed
+experts) passes in both layers. The second part (all 256) passes in layer 0
+and fails on one block of 257 in layer 1.
+
+The failure is a near-silent input, not a poor fit. One of expert 196's
+128 held-out inputs is token 185, the byte token for 0xFD. That byte never
+occurs in UTF-8 text, so its embedding was never trained. The exact output
+for it has an RMS of 9.1e-7, 1/100,000 of the expert's median (0.094). The
+mesh's absolute error there is small, but relative to an almost-zero output
+it is 485 %. That one input adds 3.8 points to the mean; without it, the
+expert scores 1.61 %. Expert 139 has a similar input (token 74511,
+full-width digits) and still passes at 3.19 %. Whether a block crosses 5 %
+therefore depends on whether a never-trained token lands among its 128
+held-out inputs. The first full run included the unused rows (kept in
+`pre-unused/`). Three blocks failed then in the same way: layer-0 experts
+168 (6.58 %) and 1 (5.09 %), and layer-1 expert 29 (8.98 %). Two of the
+three worst inputs were `[PAD]` rows. Leaving those rows out reshuffled most
+experts' held-out sets. Expert 168 then passed (2.66 %) because its
+near-silent token (178519) dropped out of the held-out set, and expert 196
+failed because token 185 came in. How such inputs are scored is for the
+owner to decide. The options are to leave out the single-byte tokens that
+cannot occur in UTF-8 text (0xC0, 0xC1, 0xF5-0xFF) by the same rule as the
+unused rows, to floor the relative-error denominator at a fraction of the
+block's median output, or to rely on the Q4-4 real-activation gate.
+
+**Thin margins from output outliers.** Five layer-0 experts (201, 112, 87,
+215, 125) score 3.7-4.8 %. Each has one held-out token whose output is 6-11x
+the median and whose up current on one channel exceeds its calibrated
+range. That input scores 39-50 %. Real activations may hold more such
+outliers. The Q4-4 calibration should set each up channel's gain on all
+routed inputs instead of a 512-input sample. The Qwen 3.5 real-activation
+trial passed only with 4x headroom.
+
+**Resources.** qc03 (AArch64, 46 cores, 64 GB). The three GGUF files
+(30.6 GiB, SHA-256 verified) were copied from qc00 at 60 MB/s with O_DIRECT
+reads and writes. They sit on a 44 GiB scratch logical volume at
+`/var/lib/evelyn-qwen4` that is not in fstab and is removed after Q4-4. Each
+run was capped at 3-5 GiB and 6-8 cores, at nice 10 and idle I/O. A guard
+froze the runs whenever Gail's llama-server on qc03 was busy (141 freezes).
+A full layer run took 18-24 min wall clock and 50-65 CPU-minutes, with a peak
+RSS of 0.8-1.1 GiB. All Q4-2 runs, including an abandoned random-window
+sampler and the diagnostic runs, used about 6 CPU-hours.
 
 ### Hosting
 
