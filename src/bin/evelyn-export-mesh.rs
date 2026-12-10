@@ -1,7 +1,12 @@
 //! `evelyn-export-mesh <model.gguf> <layer> <curves.json> <neuron-label> <outdir> [samples] [steps] [calibration] [headroom]`
 //!
+//! `<layer>` is `N` for a dense FFN layer, or `N:E` / `N:shared` for routed
+//! expert `E` / the shared expert of a mixture-of-experts layer (Qwen4).
+//! Expert calibration inputs are the proxy inputs the layer's router sends
+//! to that expert, so each expert mesh is fitted on its own input range.
+//!
 //! Stage 3b, Evelyn side. The tool:
-//! 1. imports one real feed-forward layer;
+//! 1. imports one real feed-forward block (a layer, or one expert);
 //! 2. fits gate and up population codes on the chosen AARNN neuron's
 //!    measured transfer curve;
 //! 3. writes the knowledge-region mesh (`mesh.json` plus weight files);
@@ -13,7 +18,7 @@
 
 use evelyn::curve::MeasuredCurve;
 use evelyn::gguf::Gguf;
-use evelyn::import::{import_ffn, rms_norm};
+use evelyn::import::{FfnBlock, import_block, import_router, moe_layout, rms_norm, route};
 use evelyn::mesh::{analog_output, export, plan, write_f32};
 use evelyn::{Rng, relative_error};
 use std::path::Path;
@@ -27,9 +32,9 @@ fn arg<T: std::str::FromStr>(a: &[String], i: usize, d: T, n: &str) -> Result<T,
 
 fn run(a: &[String]) -> Result<(), String> {
     if a.len() < 6 {
-        return Err("usage: evelyn-export-mesh <model.gguf> <layer> <curves.json> <neuron-label> <outdir> [samples] [steps] [calibration] [headroom]".into());
+        return Err("usage: evelyn-export-mesh <model.gguf> <layer[:expert|:shared]> <curves.json> <neuron-label> <outdir> [samples] [steps] [calibration] [headroom]".into());
     }
-    let layer: usize = arg(a, 2, 0, "layer")?;
+    let (layer, block) = FfnBlock::parse_selector(&a[2])?;
     let samples: usize = arg(a, 6, 4, "samples")?;
     let steps: usize = arg(a, 7, 4000, "steps")?;
     let calibration: usize = arg(a, 8, 512, "calibration")?;
@@ -40,23 +45,56 @@ fn run(a: &[String]) -> Result<(), String> {
         .find(|c| c.neuron == a[4])
         .ok_or_else(|| format!("no curve labelled {}", a[4]))?;
     let mut g = Gguf::open(&a[1]).map_err(|e| format!("open: {e}"))?;
-    let ffn = import_ffn(&mut g, layer).map_err(|e| format!("import: {e}"))?;
+    let ffn = import_block(&mut g, layer, block).map_err(|e| format!("import: {e}"))?;
     let vocab = g
         .tensors
         .get("token_embd.weight")
         .ok_or("no token_embd.weight")?
         .dims[1];
     let mut rng = Rng::new(2026);
-    let ids: Vec<u64> = (0..calibration + samples)
-        .map(|_| rng.next_u64() % vocab)
-        .collect();
-    let emb = g
-        .tensor_rows_f32("token_embd.weight", &ids)
-        .map_err(|e| format!("embeddings: {e}"))?;
-    let xs: Vec<Vec<f32>> = emb
-        .iter()
-        .map(|e| rms_norm(e, ffn.norm.as_deref(), ffn.norm_eps))
-        .collect();
+    let need = calibration + samples;
+    let mut proxy = |g: &mut Gguf, n: usize| -> Result<Vec<Vec<f32>>, String> {
+        let ids: Vec<u64> = (0..n).map(|_| rng.next_u64() % vocab).collect();
+        let emb = g
+            .tensor_rows_f32("token_embd.weight", &ids)
+            .map_err(|e| format!("embeddings: {e}"))?;
+        Ok(emb
+            .iter()
+            .map(|e| rms_norm(e, ffn.norm.as_deref(), ffn.norm_eps))
+            .collect())
+    };
+    let xs: Vec<Vec<f32>> = match block {
+        FfnBlock::Expert(e) => {
+            // Keep only inputs the router sends to this expert; a rarely
+            // chosen expert may need many candidates.
+            let router = import_router(&mut g, layer).map_err(|e| format!("router: {e}"))?;
+            let k = moe_layout(&g, layer).map_or(8, |m| m.experts_used);
+            let limit = need.saturating_mul(400).max(65_536);
+            let (mut kept, mut seen) = (Vec::with_capacity(need), 0usize);
+            while kept.len() < need && seen < limit {
+                let batch = proxy(&mut g, 4096)?;
+                seen += batch.len();
+                kept.extend(
+                    batch
+                        .into_iter()
+                        .filter(|x| route(&router, x, k).iter().any(|&(i, _)| i == e)),
+                );
+            }
+            if kept.len() < need {
+                return Err(format!(
+                    "expert {e} of layer {layer} was chosen for {} of {seen} proxy inputs; \
+                     {need} are needed (lower calibration/samples or calibrate on captured activations)",
+                    kept.len()
+                ));
+            }
+            println!(
+                "routed calibration: {need} of {seen} proxy inputs choose expert {e} (top-{k})"
+            );
+            kept.truncate(need);
+            kept
+        }
+        _ => proxy(&mut g, need)?,
+    };
     let (calib, test) = xs.split_at(calibration);
     let p = plan(&ffn.mlp, ffn.activation, calib, curve, headroom);
     println!(
@@ -72,7 +110,7 @@ fn run(a: &[String]) -> Result<(), String> {
     let dir = Path::new(&a[5]);
     export(
         dir,
-        &format!("{}-layer{layer}-{}", ffn.arch, curve.neuron),
+        &format!("{}-{}-{}", ffn.arch, block.label(layer), curve.neuron),
         &ffn.mlp,
         &p,
         curve,

@@ -2,8 +2,13 @@
 //!
 //! Reads the header, metadata and tensor table, then only the bytes of the
 //! tensors that are asked for, so a 9 B checkpoint never has to fit in memory.
-//! Dequantises F32, F16, BF16, Q8_0, Q4_K, Q5_K and Q6_K (the types in
-//! llama.cpp Q4_K_M/Q5_K_M/Q6_K/Q8_0 exports) to f32.
+//! Dequantises F32, F16, BF16, Q8_0, Q4_K, Q5_K, Q6_K and IQ4_NL (the types in
+//! llama.cpp Q4_K_M/Q5_K_M/Q6_K/Q8_0 exports; Qwen4 Q4_K_M stores its
+//! per-layer-embedding table as IQ4_NL) to f32.
+//!
+//! Split checkpoints (`<name>-00001-of-0000N.gguf`, `split.count` > 1) are
+//! opened from their first shard: the sibling shards are found next to it
+//! and their tensor tables are merged, so callers see one model.
 
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -51,6 +56,8 @@ pub struct TensorInfo {
     pub dims: Vec<u64>,
     pub ggml_type: u32,
     pub offset: u64,
+    /// Index of the shard file holding the data (0 unless the checkpoint is split).
+    pub shard: usize,
 }
 
 impl TensorInfo {
@@ -59,12 +66,45 @@ impl TensorInfo {
     }
 }
 
-pub struct Gguf {
+struct Shard {
     file: BufReader<File>,
+    data_start: u64,
+}
+
+pub struct Gguf {
+    shards: Vec<Shard>,
     pub version: u32,
     pub metadata: BTreeMap<String, Value>,
     pub tensors: BTreeMap<String, TensorInfo>,
+}
+
+/// Header of one GGUF file: version, metadata, tensor table and the offset
+/// where its tensor data starts.
+struct Header {
+    version: u32,
+    metadata: BTreeMap<String, Value>,
+    tensors: Vec<TensorInfo>,
     data_start: u64,
+}
+
+fn invalid(msg: impl Into<String>) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, msg.into())
+}
+
+/// Path of shard `no` (0-based) of `count`, given the first shard's path,
+/// following llama.cpp's `<prefix>-%05d-of-%05d.gguf` naming.
+pub fn split_path(first: &Path, no: usize, count: usize) -> io::Result<std::path::PathBuf> {
+    let name = first
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| invalid("split GGUF path has no file name"))?;
+    let suffix = format!("-{:05}-of-{count:05}.gguf", 1);
+    let prefix = name.strip_suffix(&suffix).ok_or_else(|| {
+        invalid(format!(
+            "split GGUF {name}: open the first shard, named <prefix>{suffix}"
+        ))
+    })?;
+    Ok(first.with_file_name(format!("{prefix}-{:05}-of-{count:05}.gguf", no + 1)))
 }
 
 fn rd<const N: usize>(r: &mut impl Read) -> io::Result<[u8; N]> {
@@ -123,62 +163,149 @@ fn rd_value(r: &mut impl Read, ty: u32) -> io::Result<Value> {
     })
 }
 
+fn read_header(r: &mut BufReader<File>) -> io::Result<Header> {
+    if &rd::<4>(r)? != b"GGUF" {
+        return Err(invalid("not a GGUF file"));
+    }
+    let version = rd_u32(r)?;
+    if version < 2 {
+        return Err(invalid("GGUF v1 unsupported"));
+    }
+    let n_tensors = rd_u64(r)?;
+    let n_kv = rd_u64(r)?;
+    let mut metadata = BTreeMap::new();
+    for _ in 0..n_kv {
+        let k = rd_str(r)?;
+        let ty = rd_u32(r)?;
+        metadata.insert(k, rd_value(r, ty)?);
+    }
+    let mut tensors = Vec::with_capacity(n_tensors.min(1 << 16) as usize);
+    for _ in 0..n_tensors {
+        let name = rd_str(r)?;
+        let nd = rd_u32(r)? as usize;
+        let dims = (0..nd).map(|_| rd_u64(r)).collect::<io::Result<Vec<_>>>()?;
+        let ggml_type = rd_u32(r)?;
+        let offset = rd_u64(r)?;
+        tensors.push(TensorInfo {
+            name,
+            dims,
+            ggml_type,
+            offset,
+            shard: 0,
+        });
+    }
+    let align = metadata
+        .get("general.alignment")
+        .and_then(Value::as_u64)
+        .unwrap_or(32);
+    let pos = r.stream_position()?;
+    let data_start = pos.div_ceil(align) * align;
+    Ok(Header {
+        version,
+        metadata,
+        tensors,
+        data_start,
+    })
+}
+
 impl Gguf {
+    /// Open a GGUF checkpoint. For a split checkpoint pass the first shard;
+    /// the others are opened from the same directory and checked against
+    /// `split.count` and `split.tensors.count`.
     pub fn open(path: impl AsRef<Path>) -> io::Result<Self> {
+        let path = path.as_ref();
         let mut r = BufReader::with_capacity(1 << 20, File::open(path)?);
-        if &rd::<4>(&mut r)? != b"GGUF" {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "not a GGUF file",
-            ));
-        }
-        let version = rd_u32(&mut r)?;
-        if version < 2 {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "GGUF v1 unsupported",
-            ));
-        }
-        let n_tensors = rd_u64(&mut r)?;
-        let n_kv = rd_u64(&mut r)?;
-        let mut metadata = BTreeMap::new();
-        for _ in 0..n_kv {
-            let k = rd_str(&mut r)?;
-            let ty = rd_u32(&mut r)?;
-            metadata.insert(k, rd_value(&mut r, ty)?);
-        }
-        let mut tensors = BTreeMap::new();
-        for _ in 0..n_tensors {
-            let name = rd_str(&mut r)?;
-            let nd = rd_u32(&mut r)? as usize;
-            let dims = (0..nd)
-                .map(|_| rd_u64(&mut r))
-                .collect::<io::Result<Vec<_>>>()?;
-            let ggml_type = rd_u32(&mut r)?;
-            let offset = rd_u64(&mut r)?;
-            tensors.insert(
-                name.clone(),
-                TensorInfo {
-                    name,
-                    dims,
-                    ggml_type,
-                    offset,
-                },
-            );
-        }
-        let align = metadata
-            .get("general.alignment")
+        let first = read_header(&mut r)?;
+        let count = first
+            .metadata
+            .get("split.count")
             .and_then(Value::as_u64)
-            .unwrap_or(32);
-        let pos = r.stream_position()?;
-        let data_start = pos.div_ceil(align) * align;
-        Ok(Self {
+            .unwrap_or(1) as usize;
+        if first
+            .metadata
+            .get("split.no")
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+            != 0
+        {
+            return Err(invalid(format!(
+                "{}: not the first shard of a split GGUF",
+                path.display()
+            )));
+        }
+        let version = first.version;
+        let metadata = first.metadata;
+        let mut tensors = BTreeMap::new();
+        let mut shards = Vec::with_capacity(count);
+        let mut add = |shard: usize, list: Vec<TensorInfo>| -> io::Result<()> {
+            for mut t in list {
+                t.shard = shard;
+                if let Some(old) = tensors.insert(t.name.clone(), t) {
+                    return Err(invalid(format!("tensor {} appears twice", old.name)));
+                }
+            }
+            Ok(())
+        };
+        add(0, first.tensors)?;
+        shards.push(Shard {
             file: r,
+            data_start: first.data_start,
+        });
+        for no in 1..count {
+            let p = split_path(path, no, count)?;
+            let mut r = BufReader::with_capacity(
+                1 << 20,
+                File::open(&p)
+                    .map_err(|e| io::Error::new(e.kind(), format!("shard {}: {e}", p.display())))?,
+            );
+            let h = read_header(&mut r)?;
+            let no_meta = h.metadata.get("split.no").and_then(Value::as_u64);
+            if no_meta != Some(no as u64) {
+                return Err(invalid(format!(
+                    "{}: split.no is {no_meta:?}, expected {no}",
+                    p.display()
+                )));
+            }
+            add(no, h.tensors)?;
+            shards.push(Shard {
+                file: r,
+                data_start: h.data_start,
+            });
+        }
+        if let Some(total) = metadata.get("split.tensors.count").and_then(Value::as_u64) {
+            if total as usize != tensors.len() {
+                return Err(invalid(format!(
+                    "split GGUF lists {total} tensors but its {count} shards hold {}",
+                    tensors.len()
+                )));
+            }
+        }
+        Ok(Self {
+            shards,
             version,
             metadata,
             tensors,
-            data_start,
         })
+    }
+
+    /// Number of files the checkpoint is stored in.
+    pub fn shard_count(&self) -> usize {
+        self.shards.len()
+    }
+
+    fn info(&self, name: &str) -> io::Result<TensorInfo> {
+        self.tensors.get(name).cloned().ok_or_else(|| {
+            io::Error::new(io::ErrorKind::NotFound, format!("tensor {name} not found"))
+        })
+    }
+
+    /// Read `len` bytes at `at` bytes into a tensor's data.
+    fn read_at(&mut self, t: &TensorInfo, at: u64, len: usize) -> io::Result<Vec<u8>> {
+        let s = &mut self.shards[t.shard];
+        s.file.seek(SeekFrom::Start(s.data_start + t.offset + at))?;
+        let mut raw = vec![0u8; len];
+        s.file.read_exact(&mut raw)?;
+        Ok(raw)
     }
 
     pub fn meta(&self, key: &str) -> Option<&Value> {
@@ -197,19 +324,10 @@ impl Gguf {
 
     /// Read and dequantise one tensor to f32 (GGUF element order).
     pub fn tensor_f32(&mut self, name: &str) -> io::Result<Vec<f32>> {
-        let t = self
-            .tensors
-            .get(name)
-            .ok_or_else(|| {
-                io::Error::new(io::ErrorKind::NotFound, format!("tensor {name} not found"))
-            })?
-            .clone();
+        let t = self.info(name)?;
         let n = t.elements() as usize;
         let bytes = type_bytes(t.ggml_type, n)?;
-        self.file
-            .seek(SeekFrom::Start(self.data_start + t.offset))?;
-        let mut raw = vec![0u8; bytes];
-        self.file.read_exact(&mut raw)?;
+        let raw = self.read_at(&t, 0, bytes)?;
         dequantize(t.ggml_type, &raw, n)
     }
 }
@@ -218,32 +336,52 @@ impl Gguf {
     /// Read selected rows of a 2-D tensor (row = `dims[0]` contiguous values),
     /// e.g. a few token embeddings without loading the whole table.
     pub fn tensor_rows_f32(&mut self, name: &str, rows: &[u64]) -> io::Result<Vec<Vec<f32>>> {
-        let t = self
-            .tensors
-            .get(name)
-            .ok_or_else(|| {
-                io::Error::new(io::ErrorKind::NotFound, format!("tensor {name} not found"))
-            })?
-            .clone();
+        let t = self.info(name)?;
         let width = t.dims[0] as usize;
         let row_bytes = type_bytes(t.ggml_type, width)?;
+        let total_rows = t.elements() / t.dims[0].max(1);
         let mut out = Vec::with_capacity(rows.len());
         for &r in rows {
-            self.file.seek(SeekFrom::Start(
-                self.data_start + t.offset + r * row_bytes as u64,
-            ))?;
-            let mut raw = vec![0u8; row_bytes];
-            self.file.read_exact(&mut raw)?;
+            if r >= total_rows {
+                return Err(invalid(format!("{name}: row {r} of {total_rows}")));
+            }
+            let raw = self.read_at(&t, r * row_bytes as u64, row_bytes)?;
             out.push(dequantize(t.ggml_type, &raw, width)?);
         }
         Ok(out)
     }
 
+    /// Read `count` consecutive rows starting at `first` (row = `dims[0]`
+    /// values, counted over all outer dimensions) as one flat f32 vector.
+    /// A 3-D expert bank `[inner, rows_per_expert, experts]` stores expert
+    /// `e` as rows `e * rows_per_expert ..`, so one call reads one expert.
+    pub fn tensor_row_range_f32(
+        &mut self,
+        name: &str,
+        first: u64,
+        count: u64,
+    ) -> io::Result<Vec<f32>> {
+        let t = self.info(name)?;
+        let width = t.dims[0] as usize;
+        let row_bytes = type_bytes(t.ggml_type, width)? as u64;
+        let total_rows = t.elements() / t.dims[0].max(1);
+        if first + count > total_rows {
+            return Err(invalid(format!(
+                "{name}: rows {first}..{} of {total_rows}",
+                first + count
+            )));
+        }
+        let n = width * count as usize;
+        let raw = self.read_at(&t, first * row_bytes, (row_bytes * count) as usize)?;
+        dequantize(t.ggml_type, &raw, n)
+    }
+
     /// Byte offset just past a tensor's data (to check a partial file).
+    /// For a split checkpoint the offset is within the tensor's own shard.
     pub fn tensor_end(&self, name: &str) -> Option<u64> {
         let t = self.tensors.get(name)?;
         Some(
-            self.data_start
+            self.shards[t.shard].data_start
                 + t.offset
                 + type_bytes(t.ggml_type, t.elements() as usize).ok()? as u64,
         )
@@ -256,7 +394,13 @@ pub const GGML_Q8_0: u32 = 8;
 pub const GGML_Q4_K: u32 = 12;
 pub const GGML_Q5_K: u32 = 13;
 pub const GGML_Q6_K: u32 = 14;
+pub const GGML_IQ4_NL: u32 = 20;
 pub const GGML_BF16: u32 = 30;
+
+/// Non-linear 4-bit codebook of IQ4_NL (`kvalues_iq4nl` in ggml).
+const IQ4_NL_VALUES: [i8; 16] = [
+    -127, -104, -83, -65, -49, -35, -22, -10, 1, 13, 25, 38, 53, 69, 89, 113,
+];
 
 pub fn type_name(t: u32) -> &'static str {
     match t {
@@ -272,6 +416,15 @@ pub fn type_name(t: u32) -> &'static str {
         12 => "Q4_K",
         13 => "Q5_K",
         14 => "Q6_K",
+        16 => "IQ2_XXS",
+        17 => "IQ2_XS",
+        18 => "IQ3_XXS",
+        19 => "IQ1_S",
+        20 => "IQ4_NL",
+        21 => "IQ3_S",
+        22 => "IQ2_S",
+        23 => "IQ4_XS",
+        29 => "IQ1_M",
         30 => "BF16",
         _ => "other",
     }
@@ -293,6 +446,7 @@ pub fn type_bytes(t: u32, n: usize) -> io::Result<usize> {
         GGML_Q4_K => n / 256 * 144,
         GGML_Q5_K => n / 256 * 176,
         GGML_Q6_K => n / 256 * 210,
+        GGML_IQ4_NL => n / 32 * 18,
         _ => return Err(unsupported(t)),
     })
 }
@@ -418,6 +572,22 @@ pub fn dequantize(t: u32, raw: &[u8], n: usize) -> io::Result<Vec<f32>> {
                 }
             }
         }
+        GGML_IQ4_NL => {
+            // Block of 32: f16 scale, then 16 bytes of codebook indices;
+            // low nibbles are values 0..16, high nibbles values 16..32.
+            for b in raw.chunks_exact(18) {
+                let d = h(b, 0);
+                let q = &b[2..18];
+                y.extend(
+                    q.iter()
+                        .map(|v| d * IQ4_NL_VALUES[(v & 0xf) as usize] as f32),
+                );
+                y.extend(
+                    q.iter()
+                        .map(|v| d * IQ4_NL_VALUES[(v >> 4) as usize] as f32),
+                );
+            }
+        }
         _ => return Err(unsupported(t)),
     }
     if y.len() != n {
@@ -434,18 +604,9 @@ impl Gguf {
     /// by the runtime to keep weights quantised in memory and dequantise
     /// row by row inside matrix-vector products.
     pub fn tensor_raw(&mut self, name: &str) -> io::Result<(TensorInfo, Vec<u8>)> {
-        let t = self
-            .tensors
-            .get(name)
-            .ok_or_else(|| {
-                io::Error::new(io::ErrorKind::NotFound, format!("tensor {name} not found"))
-            })?
-            .clone();
+        let t = self.info(name)?;
         let bytes = type_bytes(t.ggml_type, t.elements() as usize)?;
-        self.file
-            .seek(SeekFrom::Start(self.data_start + t.offset))?;
-        let mut raw = vec![0u8; bytes];
-        self.file.read_exact(&mut raw)?;
+        let raw = self.read_at(&t, 0, bytes)?;
         Ok((t, raw))
     }
 }

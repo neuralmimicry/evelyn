@@ -1,7 +1,10 @@
 //! Known-answer tests for the GGUF dequantisers, using blocks constructed by
 //! hand so the expected values follow directly from the ggml formats.
 
-use evelyn::gguf::{GGML_BF16, GGML_F16, GGML_Q4_K, GGML_Q6_K, GGML_Q8_0, dequantize, f16_to_f32};
+use evelyn::gguf::{
+    GGML_BF16, GGML_F16, GGML_IQ4_NL, GGML_Q4_K, GGML_Q6_K, GGML_Q8_0, dequantize, f16_to_f32,
+    type_bytes,
+};
 
 fn f16(v: f32) -> [u8; 2] {
     // Exact for the small powers of two and halves used below.
@@ -73,6 +76,26 @@ fn q6_k_block() {
     b.extend_from_slice(&f16(0.25));
     let y = dequantize(GGML_Q6_K, &b, 256).unwrap();
     assert!(y.iter().all(|v| *v == -8.0));
+}
+
+#[test]
+fn iq4_nl_block() {
+    // Qwen4 Q4_K_M stores its per-layer-embedding table as IQ4_NL: blocks of
+    // 32 values, an f16 scale and 16 bytes of codebook indices. Low nibbles
+    // give values 0..16, high nibbles values 16..32 (kvalues_iq4nl in ggml).
+    const KV: [f32; 16] = [
+        -127.0, -104.0, -83.0, -65.0, -49.0, -35.0, -22.0, -10.0, 1.0, 13.0, 25.0, 38.0, 53.0,
+        69.0, 89.0, 113.0,
+    ];
+    let mut b = Vec::new();
+    b.extend_from_slice(&f16(0.5));
+    b.extend((0..16u8).map(|i| i | ((15 - i) << 4)));
+    assert_eq!(type_bytes(GGML_IQ4_NL, 64).unwrap(), 36);
+    let y = dequantize(GGML_IQ4_NL, &b, 32).unwrap();
+    for i in 0..16 {
+        assert_eq!(y[i], 0.5 * KV[i]);
+        assert_eq!(y[16 + i], 0.5 * KV[15 - i]);
+    }
 }
 
 #[test]

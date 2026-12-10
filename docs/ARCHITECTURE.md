@@ -198,6 +198,97 @@ AARNN; after its endpoints are staged and the opt-in Gail profile is enabled,
 collect 200 governed shadow chats, quality spot-checks, and regression
 evidence for existing Gail routes.
 
+## Qwen4 (`qwen4exp`) path
+
+Qwen4-35B-A3B (Apache-2.0, released 3 Dec 2026) was read from the header of
+the ggml-org Q4_K_M GGUF (three split files) on 10 Dec 2026, and the Qwen 3.5
+9B column from the header of the GGUF served on qc02. It is not a
+larger Qwen 3.5. Every one of its 40 layers differs from the dense layers
+Evelyn runs today:
+
+| Part | Qwen 3.5 9B (`qwen35`, served today) | Qwen4-35B-A3B (`qwen4exp`) |
+|---|---|---|
+| Model width | 4096 | 2048 |
+| Feed-forward | dense SwiGLU, 12,288 hidden | 256 routed SwiGLU experts of 512 hidden, top-8 per token, plus a sigmoid-gated shared expert of 512 |
+| Mixing layers | 3 gated-delta : 1 full attention | 30 gated-delta (fused `attn_qkv_gate`, `ssm_beta_alpha`) : 10 full attention with a sparse-attention indexer (top-2048 keys) |
+| Residual stream | one | 4 hyper-connection streams (`hc_*`, low rank 256) |
+| Embeddings | token table | token table plus a per-layer n-gram embedding (PLE) table on layer 1: `per_layer_token_embd`, 160 M x 128 values in IQ4_NL (~10.5 GiB), read from disk per token |
+| Layers, context | 32, 262,144 | 40, 1,048,576 (vocabulary 248,320) |
+| Quantised types (Q4_K_M) | Q4_K, Q6_K, ... | Q4_K, Q8_0, BF16, F32, IQ4_NL |
+
+### What works now
+
+Conversion is model-agnostic, so the knowledge-region method carries over.
+Each routed expert and the shared expert is an ordinary gated FFN and becomes
+one mesh, built with the same population codes and the same gates as a dense
+layer:
+
+- `Gguf::open` reads split checkpoints from their first shard and
+  dequantises IQ4_NL.
+- `import::import_block` imports `N` (dense layer), `N:E` (routed expert E)
+  or `N:shared`, slicing one expert out of the 3-D banks without reading the
+  rest; `import::route` applies the layer's router (top-k by logit, softmax
+  renormalised over the chosen experts).
+- `evelyn-export-mesh <gguf> N:E ...` calibrates an expert mesh on the proxy
+  inputs that the router sends to that expert, so each mesh is fitted on its
+  own input range.
+- `evelyn-inspect` reports the conversion layout and the runtime gaps; run on
+  the real Qwen4 header it reports 40 MoE layers of 256 experts, 3.01 GiB of
+  f32 mesh weights per layer and 4,608 hidden units active per token.
+
+Mixture-of-experts suits AARNN. For each token only 8 routed experts and the
+shared expert receive input, which is 4,608 hidden units against 12,288 for a
+dense Qwen 3.5 9B layer, so the per-token spiking load of a layer is about
+0.38x. Storage grows instead: 257 meshes per layer hold 3.01 GiB of f32
+weights, against 0.56 GiB for a dense Qwen 3.5 9B layer. Only the expert
+populations selected for a token are driven, which is closer to the sparse,
+input-selected activity of biological circuits than a dense layer is. The
+neuron models and detail level are unchanged.
+
+### What does not work yet
+
+`evelyn-serve` cannot run Qwen4. `Model::load` refuses it with the list of
+missing features instead of failing on a missing tensor:
+
+1. MoE routing inside the runtime: router, top-8 selection, the gated shared
+   expert, and dispatch of chosen experts to local weights or AARNN.
+2. Hyper-connections: four residual streams, mixed into and out of each
+   attention and FFN block (`hc_attn_*`, `hc_ffn_*`, `output_hc_*`).
+3. The sparse-attention indexer on the 10 full-attention layers.
+4. The PLE table: n-gram hashing, lazy row reads from disk, and its conv
+   mixing on layer 1.
+5. Fused gated-delta projections (`attn_qkv_gate`, `ssm_beta_alpha`).
+
+The text-only path is the target. Vision (the mmproj file) is not needed for
+Gail's text chats.
+
+### Staged plan and gates
+
+| Step | Deliverable | Gate |
+|---|---|---|
+| Q4-1 | Split GGUF, IQ4_NL, expert import, routed expert calibration, runtime refusal with reasons | Unit tests (synthetic split MoE checkpoint); real Qwen4 header inspected. **Done in this change.** |
+| Q4-2 | Expert meshes for layers 0 and 1 on proxy inputs | Analog error < 5% on held-out routed inputs for the shared expert and the 16 most-routed experts of each layer, then for all 256 |
+| Q4-3 | Runtime support for items 1-5 above | Dense greedy output identical to llama.cpp b13141 for 32 tokens (the same parity gate as Qwen 3.5) |
+| Q4-4 | Expert-bank knowledge regions: one `aarnn-knowledge-serve` process hosts many meshes keyed by expert (aarnn_rust change), while Evelyn keeps the router | Real-activation calibration, then ΔPPL < 5% with layers 0-1 on AARNN, zero dense fallbacks |
+| Q4-5 | Gail provider `evelyn/qwen4-35b-a3b-aarnn`, shadow first | The Stage 5 gate: 200 governed chats, quality spot-checks, no regression |
+
+### Hosting
+
+- **Evelyn runtime host.** The runtime keeps quantised weights in memory and
+  reads the PLE table from disk. At Q4_K_M that is about 20 GiB resident, plus
+  KV cache, so it needs a 64 GB host (qc00, qc02, qc03) or qc01. The model
+  must be on SSD or NVMe because the PLE table is read on every token. qc04
+  and qc05 (32 GB) cannot host it.
+- **Knowledge-region hosts.** One Qwen4 layer is 3.01 GiB of mesh weights
+  plus neuron state, so a 32 GB host holds a few layers alongside its other
+  services. Place layers by measured free memory, not by host name.
+- **Tokenizer.** The tokenizer endpoint must be a llama.cpp server that
+  loads `qwen4exp` (b13141 or later; tokenizer `pre = qwen4`).
+
+The SwarmHPC role `continuum_tenant_evelyn_stage5` selects the base model
+from a catalogue, with the Qwen 3.5 9B entry as the default. Its Qwen4 entry
+stays blocked until an Evelyn image that passes Q4-3 is pinned.
+
 ## Stage 1 method
 
 Each activation is a *heterogeneous-threshold population*:
