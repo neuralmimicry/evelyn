@@ -273,7 +273,7 @@ Gail's text chats.
 | Step | Deliverable | Gate |
 |---|---|---|
 | Q4-1 | Split GGUF, IQ4_NL, expert import, routed expert calibration, runtime refusal with reasons | Unit tests (synthetic split MoE checkpoint); real Qwen4 header inspected. **Done in this change.** |
-| Q4-2 | Expert meshes for layers 0 and 1 on proxy inputs | Analog error < 5% on held-out routed inputs for the shared expert and the 16 most-routed experts of each layer, then for all 256. **Shared + top 16: PASS in both layers (worst 2.44 %). All 256: layer 0 PASS (257/257, worst 4.82 %); layer 1 256/257, one near-silent never-trained input (see "Q4-2 method and results"); owner decision open.** |
+| Q4-2 | Expert meshes for layers 0 and 1 on proxy inputs | Analog error < 5% on held-out routed inputs for the shared expert and the 16 most-routed experts of each layer, then for all 256. **Shared + top 16: PASS in both layers (worst 2.44 %). All 256: layer 0 PASS (257/257, worst 4.82 %); layer 1 256/257, one near-silent never-trained input (see "Q4-2 method and results"). Accepted by the owner on 10 Dec 2026; the Q4-4 real-activation gate is the binding test.** |
 | Q4-3 | Runtime support for items 1-5 above | Dense greedy output identical to llama.cpp b13141 for 32 tokens (the same parity gate as Qwen 3.5) |
 | Q4-4 | Expert-bank knowledge regions: one `aarnn-knowledge-serve` process hosts many meshes keyed by expert (aarnn_rust change), while Evelyn keeps the router | Real-activation calibration, then ΔPPL < 5% with layers 0-1 on AARNN, zero dense fallbacks |
 | Q4-5 | Gail provider `evelyn/qwen4-35b-a3b-aarnn`, shadow first | The Stage 5 gate: 200 governed chats, quality spot-checks, no regression |
@@ -352,6 +352,13 @@ owner to decide. The options are to leave out the single-byte tokens that
 cannot occur in UTF-8 text (0xC0, 0xC1, 0xF5-0xFF) by the same rule as the
 unused rows, to floor the relative-error denominator at a fraction of the
 block's median output, or to rely on the Q4-4 real-activation gate.
+
+**Owner decision (10 Dec 2026).** The owner accepted the Q4-2 result as it
+stands, taking the third option. The one failure in 514 blocks (layer-1
+expert 196 at 5.38 %, caused by the never-trained byte token 0xFD) is
+accepted. The scoring is unchanged: no inputs are excluded and the metric is
+not modified. The Q4-4 gate on real activations is the binding test of the
+expert meshes.
 
 **Thin margins from output outliers.** Five layer-0 experts (201, 112, 87,
 215, 125) score 3.7-4.8 %. Each has one held-out token whose output is 6-11x
