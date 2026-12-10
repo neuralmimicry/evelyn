@@ -1,0 +1,36 @@
+2026-12-10T19:29:29Z start run-capt-calib cores=12 mem=6G: bin/evelyn-capture-moe /var/lib/evelyn-qwen4/gguf/Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf corpus/calibration.ids capture-calib 0,1 64000 1024
+loaded qwen4exp (40 layers) in 0.4s; capturing layers [0, 1] (2 computed) from 653 documents
+2000 tokens, 100.5 ms/token
+4000 tokens, 92.1 ms/token
+6000 tokens, 78.6 ms/token
+8000 tokens, 75.8 ms/token
+10000 tokens, 76.1 ms/token
+12000 tokens, 74.6 ms/token
+14000 tokens, 73.5 ms/token
+16000 tokens, 73.3 ms/token
+18000 tokens, 73.1 ms/token
+20000 tokens, 72.5 ms/token
+22000 tokens, 71.5 ms/token
+24000 tokens, 71.9 ms/token
+26000 tokens, 72.9 ms/token
+28000 tokens, 74.1 ms/token
+30000 tokens, 74.8 ms/token
+32000 tokens, 75.4 ms/token
+34000 tokens, 75.9 ms/token
+36000 tokens, 76.4 ms/token
+38000 tokens, 76.9 ms/token
+40000 tokens, 77.3 ms/token
+42000 tokens, 77.3 ms/token
+44000 tokens, 77.0 ms/token
+46000 tokens, 76.4 ms/token
+48000 tokens, 75.4 ms/token
+50000 tokens, 75.8 ms/token
+52000 tokens, 75.9 ms/token
+54000 tokens, 76.2 ms/token
+56000 tokens, 76.7 ms/token
+58000 tokens, 76.7 ms/token
+60000 tokens, 76.1 ms/token
+62000 tokens, 75.4 ms/token
+64000 tokens, 75.4 ms/token
+captured 64000 tokens in 4824.8s (75.4 ms/token): layer 0: 64000 inputs, layer 1: 64000 inputs
+2026-12-10T20:49:54Z exit 0

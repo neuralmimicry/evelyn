@@ -274,6 +274,16 @@ layer:
 - `evelyn-oracle <gguf> <dump>` replays a llama.cpp b13141 dump
   (`tools/qwen4-oracle/`) through the runtime and compares every
   intermediate tensor and each greedy token (see "Q4-3 method and results").
+- Expert banks (stage Q4-4). aarnn_rust's `aarnn-knowledge-serve --bank`
+  hosts all the expert regions of a layer in one process, and
+  `remote::ExpertBankFfn` serves chosen layers from such banks, one exchange
+  per layer per token, while the router stays in Evelyn.
+  `evelyn-capture-moe` records the real FFN inputs and routing of chosen
+  layers. `evelyn-expert-regions` fits and exports every expert and the
+  shared expert on them. `evelyn-expert-ppl` scores the perplexity change
+  with the banks serving those layers, and `evelyn-expert-check` reports
+  each token's FFN output error per served layer (see "Q4-4 method and
+  results").
 
 Mixture-of-experts suits AARNN. For each token only 8 routed experts and the
 shared expert receive input, which is 4,608 hidden units against 12,288 for a
@@ -286,8 +296,11 @@ neuron models and detail level are unchanged.
 
 ### What does not work yet
 
-1. Expert meshes on AARNN inside the runtime (Q4-4): the runtime computes
-   every expert from the checkpoint weights.
+1. AARNN beyond layers 0 and 1. Q4-4 serves and gates those two layers; the
+   other 38 compute their experts from the checkpoint weights. Each further
+   layer needs its own capture, fit and bank (about 3 GiB of mesh weights)
+   and adds one bank exchange per token, a median of 1.35-1.67 s at 1,000
+   neuron steps on 12 cores.
 2. Vision (the mmproj file), which Gail's text chats do not need.
 3. Variants the published checkpoint does not use: fused gate/up expert
    banks (`ffn_gate_up_exps`) and PLE on more than one layer. The loader
@@ -303,7 +316,7 @@ neuron models and detail level are unchanged.
 | Q4-1 | Split GGUF, IQ4_NL, expert import, routed expert calibration, runtime refusal with reasons | Unit tests (synthetic split MoE checkpoint); real Qwen4 header inspected. **Done in this change.** |
 | Q4-2 | Expert meshes for layers 0 and 1 on proxy inputs | Analog error < 5% on held-out routed inputs for the shared expert and the 16 most-routed experts of each layer, then for all 256. **Shared + top 16: PASS in both layers (worst 2.44 %). All 256: layer 0 PASS (257/257, worst 4.82 %); layer 1 256/257, one near-silent never-trained input (see "Q4-2 method and results"). Accepted by the owner on 10 Dec 2026; the Q4-4 real-activation gate is the binding test.** |
 | Q4-3 | Runtime support for MoE routing, hyper-connections, QSA, PLE and fused gated delta | Dense greedy output identical to llama.cpp b13141 for 32 tokens (the same parity gate as Qwen 3.5). **PASS (10 Dec 2026): 32/32 identical on the real Q4_K_M. Every piece matches llama.cpp to f32 rounding on its own inputs, on a tiny model and on the real one (see "Q4-3 method and results").** |
-| Q4-4 | Expert-bank knowledge regions: one `aarnn-knowledge-serve` process hosts many meshes keyed by expert (aarnn_rust change), while Evelyn keeps the router | Real-activation calibration, then ΔPPL < 5% with layers 0-1 on AARNN, zero dense fallbacks |
+| Q4-4 | Expert-bank knowledge regions: one `aarnn-knowledge-serve` process hosts many meshes keyed by expert (aarnn_rust change), while Evelyn keeps the router | Real-activation calibration, then ΔPPL < 5% with layers 0-1 on AARNN, zero dense fallbacks. **PASS (10 Dec 2026): all 514 regions fitted on real activations (held-out analog error 2.11 % and 2.16 % mean per layer, worst 3.56 %); ΔPPL +2.38 % over a 459-token chat (20.0096 → 20.4855), top-1 agreement 90.2 %, zero fallbacks, every served block from AARNN. Most of the change falls in the first 32 tokens, the template framing (see "Q4-4 method and results").** |
 | Q4-5 | Gail provider `evelyn/qwen4-35b-a3b-aarnn`, shadow first | The Stage 5 gate: 200 governed chats, quality spot-checks, no regression |
 
 ### Q4-2 method and results
@@ -527,6 +540,158 @@ at 6 GiB and 12 cores, at about 1 s per token (54 steps in 57-100 s). All
 runs were at nice 10 with idle I/O, and the guard froze them whenever Gail's
 llama-server was busy.
 
+### Q4-4 method and results
+
+**Expert banks (aarnn_rust #121).** `aarnn-knowledge-serve --bank
+bank.json <addr> [shards] [budget-mib] [--preload]` hosts every region of one
+or more layers in one process, keyed `N:E` (routed expert) and `N:shared`.
+Regions load from their mesh directories on first use and are evicted, least
+recently used first, beyond a memory budget. One request names the blocks a
+token needs and carries the layer's FFN input once. The hidden neurons of all
+requested regions are pooled and split across the worker shards, so a
+token's nine blocks run as one population step. Each region draws its
+membrane noise from its own stream, seeded from its key. The regions keep
+the full single-region model: LIF neurons with membrane noise on the
+measured `lif` transfer curve, 1,000 steps after 100 warm-up steps. The
+single-region mode is unchanged.
+
+**Runtime.** `FfnBackend::blocks` hands a backend all the blocks of one
+layer for one token. `remote::ExpertBankFfn` sends one exchange per served
+layer per token. The router, the routing weights and the shared-expert gate
+stay in Evelyn. If a bank fails or returns a wrong-width or non-finite
+block, the layer is computed from the weights and the blocks are counted as
+dense fallbacks. `Session::step_prefix` runs only the first layers, for
+capture and diagnostics.
+
+**Corpus.** `tools/qwen4-q4-4/build_corpus.py` builds the text from public
+documentation on the build machine: the README of every crate in the local
+Cargo registry (latest version of each), the Python 3.12 standard-library
+modules, and the licence texts in `/usr/share/common-licenses`. Documents
+shorter than 800 characters are dropped and long ones are cut at 12,000.
+They are shuffled with a fixed seed, every eighth is held out, and 30 % are
+wrapped as a chat: a user question, then the document as the answer. The
+capture used a corpus whose chats were bare ChatML turns, without Qwen4's
+system line and empty `<think></think>` block; the real template was checked
+only afterwards. The builder now writes the real template by default, and
+`--plain-chatml` reproduces the captured corpus byte for byte. The text is
+tokenized by llama.cpp b13141's vocabulary (`qwen4-oracle-dump --tokenize`,
+vocabulary only, no BOS, special tokens parsed).
+
+**Capture.** `evelyn-capture-moe` runs layers 0 and 1 of the real model
+(`step_prefix`, model mapped) and records each token's FFN input (the
+`hc_ffn` mixer's output) and the eight experts the router chose. Each
+document starts a new session, in windows of 1,024 tokens. The calibration
+capture holds 64,000 tokens from 653 documents (4,825 s, 75 ms per token);
+the held-out capture holds 16,000 tokens from 93 other documents (1,232 s).
+
+**Fit.** `evelyn-expert-regions` fits each layer's 257 regions on real
+activations. Each routed expert is planned on every calibration input the
+router sent to it, and the shared expert on all 64,000, so the gate ranges
+and up gains cover every routed input, as Q4-2 proposed (2x headroom, the
+measured `lif` curve). An expert routed fewer than 256 times is topped up
+with the real inputs nearest to choosing it, ranked by router margin (its
+logit minus the eighth-highest logit). Each region is then scored by its
+analog error on the inputs routed to it in the held-out capture.
+
+| | Layer 0 | Layer 1 |
+|---|---|---|
+| Held-out analog error: mean / median / 95th percentile | 2.11 % / 2.06 % / 3.00 % | 2.16 % / 2.13 % / 2.67 % |
+| Worst region | 3.56 % (expert 15) | 3.19 % (expert 191) |
+| Shared expert | 0.57 % (97 gate units) | 2.04 % (129 gate units) |
+| Routed calibration inputs per expert: min / median / max | 0 / 1,911 / 7,442 | 1 / 1,396.5 / 17,347 |
+| Experts topped up with near-routed inputs | 25 | 30 |
+| Experts with no held-out input | 2 (54, 213) | 2 (2, 244) |
+| Population codes outside their fitting tolerance | 0 | 0 |
+| Fit time (qc03) | 580 s | 679 s |
+
+Every region passes Q4-2's 5 % bound on real held-out activations,
+including layer-1 expert 196 (Q4-2's one failure), now at 2.26 %. Single
+outlier inputs remain, mostly in layer 0. There, 76 experts have a held-out
+input that scores over 10 %, and 9 have one over 40 % (worst: expert 135 at
+56.9 %). In layer 1, three experts have one over 10 % (worst 15.6 %). In
+every case one or two up channels exceed their calibrated range times the
+headroom, the effect Q4-2 predicted. The per-region reports are in
+`docs/evidence/qwen4-q4-4/regions-report.json`.
+
+**Eval text.** `docs/evidence/qwen4-q4-4/eval.txt` is one chat in Qwen4's
+real template with reasoning off. The system line comes first, the user then
+asks "What are Evelyn's design principles?", and the answer is this
+document's "Design principles" section. It is 459 tokens long and is in
+neither corpus. Its first 32 tokens are template framing, which the model
+predicts poorly on its own: for example, `system` after `<|im_start|>` has an
+NLL of 12.4, and llama.cpp b13141 gives the same values.
+
+**Gate run.** `evelyn-expert-ppl` steps two sessions in lockstep over the
+eval text. One computes every block from the weights. In the other, layers 0
+and 1 are served by one bank on the same host (`aarnn-knowledge-serve
+--bank`, 12 shards, a 3 GiB region budget), one exchange per layer per
+token. Results (10 Dec 2026, qc03; `docs/evidence/qwen4-q4-4/gate-report.json`,
+`gate.log` and `gate-bank.log`):
+
+| | From the weights | Layers 0-1 on AARNN |
+|---|---|---|
+| Perplexity over 459 tokens | 20.0096 | 20.4855 (**+2.38 %**) |
+| Top-1 agreement | | 90.2 % (the top token differs at 45 positions) |
+| Dense fallbacks, failed exchanges, served blocks taken from the weights | | 0, 0, 0 |
+| Seconds per token | 1.65 | 6.71 |
+
+**Gate: PASS.** The perplexity change is under 5 %, there are no dense
+fallbacks, and every block of layers 0 and 1 came from AARNN: 8,262 block
+evaluations in 918 exchanges, on the full neuron model (LIF neurons with
+membrane noise, 1,000 steps).
+
+**Where the change comes from.** The AARNN session's total NLL is
+10.8 nats higher over the 458 scored tokens. Of that, 9.3 nats fall in the
+first 32 tokens, the template framing. Over the remaining 426 tokens of
+prose, perplexity changes by +0.36 %. Token by token, the change goes both
+ways: the largest is +3.3 nats and the most negative −1.1, and the
+increases add to 47.4 nats against 36.6 nats of decreases. Because the
+framing comes first, the running change was above 5 % early in the text:
++33.5 % after 32 tokens and +5.44 % after 128. It stayed between 4.0 % and
+5.1 % from 136 to 320 tokens (5.06 % at 240), between 3.6 % and 3.9 % up to
+416 tokens, and ended at 2.38 %. A shorter eval of the same chat would have
+failed the gate.
+
+**Per-layer error.** `evelyn-expert-check` ran the first 128 tokens of the
+eval through layers 0 and 1 only, again in lockstep with and without the
+bank, and compared each served layer's FFN output and residual streams
+(`docs/evidence/qwen4-q4-4/check-layers.tsv` and `check-layers.log`).
+Layer 0 sees the same input in both sessions, so its error is the regions'
+own error under spiking. Layer 1's input already carries layer 0's error.
+
+| | Layer 0 | Layer 1 |
+|---|---|---|
+| FFN output error: mean / median / 95th percentile | 1.61 % / 1.50 % / 1.88 % | 3.85 % / 2.91 % / 10.26 % |
+| Same experts chosen as from the weights | 128 of 128 tokens | 105 of 128 tokens: mean 2.88 %, worst 4.50 % |
+| At least one expert chosen differently | none | 23 tokens: mean 8.30 %, worst 29.25 % |
+| Worst token | 7.84 % (position 5) | 29.25 % (position 50, different experts) |
+| Residual stream error after the layer: mean / worst | 1.16 % / 5.04 % | 1.21 % / 4.89 % |
+
+The served FFN output of layer 0 is closer to the exact output than the
+per-region analog error (2.11 %) suggests, probably because the nine blocks'
+errors partly cancel in the weighted sum. Two layer-0 tokens exceed 5 %
+(7.84 % and 5.83 %). They are probably the outlier case above, but the check
+does not record clipping. Every layer-1 error above 4.5 % comes with a
+routing flip. Layer 0's small error moves the input across a routing
+boundary, the router swaps an expert, and the output then differs by that
+expert's share. Where the router agrees, layer 1 stays within 4.5 %.
+
+**Bank latency.** Each request named 9 regions, with 200,704-286,720
+neurons (mean 238,246 in layer 0 and 233,142 in layer 1). The median
+request took 1.35 s in layer 0 and 1.67 s in layer 1, on 12 cores. The means,
+2.36 s and 2.76 s, include region loads and guard freezes. The 3 GiB budget
+holds about half of the two layers' regions, so regions were re-read from
+disk as tokens needed them: 556 loads in layer 0 and 472 in layer 1, fewer
+as the run went on. The guard froze both runs about 145 times while Gail's
+llama-server was busy.
+
+**Resources.** Everything ran on qc03 at nice 10 with idle I/O, under the
+guard. The guard never had to stop a run for low host memory (below 8 GiB
+available). The captures and the fit were capped at 6 GiB and 12 cores. The
+bank was capped at 5 GiB and 12 cores, and the scoring run at 6 GiB and
+8 cores, most of it mapped checkpoint pages. The bank directory (514
+regions) is 6.1 GiB on disk, about 3 GiB per layer. The calibration and
+held-out captures are 1.0 GiB and 0.25 GiB.
 
 ### Hosting
 
@@ -537,7 +702,11 @@ llama-server was busy.
   and qc05 (32 GB) cannot host it.
 - **Knowledge-region hosts.** One Qwen4 layer is 3.01 GiB of mesh weights
   plus neuron state, so a 32 GB host holds a few layers alongside its other
-  services. Place layers by measured free memory, not by host name.
+  services. Place layers by measured free memory, not by host name. In the
+  Q4-4 gate one bank served layers 0 and 1 within a 5 GiB cap and a 3 GiB
+  region budget, which holds about half of their regions. The others were
+  re-read from disk when tokens needed them, so the bank directory belongs
+  on SSD, and a budget that holds the whole layer avoids the reloads.
 - **Tokenizer.** The tokenizer endpoint must be a llama.cpp server that
   loads `qwen4exp` (b13141 or later; tokenizer `pre = qwen4`).
 
@@ -545,7 +714,8 @@ The SwarmHPC role `continuum_tenant_evelyn_stage5` selects the base model
 from a catalogue, with the Qwen 3.5 9B entry as the default. Q4-3 has
 passed, so the Qwen4 entry (`qwen4_35b_a3b`) can be enabled once an Evelyn
 image built from this change is pinned in the role. It has not been
-enabled.
+enabled, and Q4-4 does not change it: serving Qwen4 through Gail with AARNN
+regions is stage Q4-5.
 
 ## Stage 1 method
 

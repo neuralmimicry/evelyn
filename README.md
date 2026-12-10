@@ -53,8 +53,7 @@ cargo run --release --bin evelyn-verify-experts -- Qwen4-35B-A3B-Q4_K_M-00001-of
 
 Since stage Q4-3 the runtime runs Qwen4 itself (mixture of experts,
 hyper-connections, QSA sparse attention, the PLE n-gram table read from disk
-and the fused gated-delta layers), computing every expert from the checkpoint
-weights; expert meshes on AARNN are stage Q4-4. `evelyn-oracle` replays a
+and the fused gated-delta layers). `evelyn-oracle` replays a
 llama.cpp b13141 dump (built with `tools/qwen4-oracle/`) and compares every
 intermediate tensor and greedy token. `--mmap` maps the checkpoint instead of
 reading it. `--forced` feeds llama.cpp's block inputs and layer outputs back
@@ -66,7 +65,27 @@ cargo run --release --bin evelyn-oracle -- tests/fixtures/qwen4-tiny/qwen4-tiny.
 cargo run --release --bin evelyn-oracle -- Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf real.bin --mmap
 ```
 
-The staged plan is in the "Qwen4" section of `docs/ARCHITECTURE.md`.
+Stage Q4-4 serves the experts of chosen layers from AARNN expert banks while
+the router stays in Evelyn. Tokenize text with the b13141 vocabulary
+(`qwen4-oracle-dump --tokenize`, one document per line), capture the real FFN
+inputs and routing of the layers, fit and export every expert and the shared
+expert into a bank, serve it with aarnn_rust's
+`aarnn-knowledge-serve --bank`, then score the perplexity change and, per
+token, the error of each served layer's FFN output:
+
+```
+qwen4-oracle-dump -m Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf -o calibration.ids --tokenize calibration.txt
+cargo run --release --bin evelyn-capture-moe -- Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf calibration.ids capture-calib 0,1 64000
+cargo run --release --bin evelyn-capture-moe -- Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf held-out.ids capture-held 0,1 16000
+cargo run --release --bin evelyn-expert-regions -- Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf capture-calib capture-held data/aarnn-transfer-curves.json lif bank 0,1
+aarnn-knowledge-serve --bank bank/bank.json 127.0.0.1:38440 12 3072
+cargo run --release --bin evelyn-expert-ppl -- Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf eval.ids 459 0,1=127.0.0.1:38440 --report gate.json
+cargo run --release --bin evelyn-expert-check -- Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf eval.ids 128 0,1=127.0.0.1:38440 --out check.tsv
+```
+
+`tools/qwen4-q4-4/build_corpus.py` builds the calibration and held-out texts
+from public documentation. The staged plan is in the "Qwen4" section of
+`docs/ARCHITECTURE.md`.
 
 ## Container
 

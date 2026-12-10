@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "dim": 2048,
+  "experts_used": 8,
+  "tokens": 16000,
+  "layers": {
+    "0": 16000,
+    "1": 16000
+  },
+  "source": "held-out.ids (93 documents, context 1024)"
+}

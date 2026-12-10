@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "dim": 2048,
+  "experts_used": 8,
+  "tokens": 64000,
+  "layers": {
+    "0": 64000,
+    "1": 64000
+  },
+  "source": "calibration.ids (653 documents, context 1024)"
+}
