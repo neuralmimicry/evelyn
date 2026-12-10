@@ -198,6 +198,19 @@ fn rms_norm(x: &[f32], w: &[f32], eps: f32) -> Vec<f32> {
 impl Model {
     pub fn load(path: &str) -> io::Result<Self> {
         let mut g = Gguf::open(path)?;
+        let compat = crate::compat::assess(&g);
+        if !compat.runtime_ready() {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                format!(
+                    "{path}: the Evelyn runtime cannot run architecture {} yet; missing: {}. \
+                     Its FFN knowledge can still be converted (evelyn-export-mesh); \
+                     see docs/ARCHITECTURE.md, Qwen4",
+                    compat.arch,
+                    compat.runtime_gaps.join("; ")
+                ),
+            ));
+        }
         let arch = g.architecture().unwrap_or("llama").to_string();
         let need = |g: &Gguf, k: &str| {
             g.arch_u64(k).ok_or_else(|| {
@@ -857,39 +870,6 @@ mod token_validation_tests {
         assert!((values[0] - 1.0f32.cos()).abs() < 1e-6);
         assert!((values[1] - 1.0f32.sin()).abs() < 1e-6);
         assert_eq!(&values[2..], &[3.0, 4.0]);
-    }
-}
-
-#[cfg(test)]
-mod token_validation_tests {
-    use super::{QMatrix, validate_token_ids};
-    use std::io;
-
-    #[test]
-    fn accepts_ids_inside_the_vocabulary() {
-        assert!(validate_token_ids(&[0, 17, 99], 100).is_ok());
-    }
-
-    #[test]
-    fn rejects_a_token_from_a_different_vocabulary() {
-        let error = validate_token_ids(&[17, 100], 100).unwrap_err();
-        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
-        assert!(error.to_string().contains("tokenizer and GGUF match"));
-    }
-
-    #[test]
-    fn embedding_row_bounds_are_reported_as_an_error() {
-        let matrix = QMatrix {
-            rows: 1,
-            cols: 1,
-            ggml_type: 0,
-            row_bytes: 4,
-            data: 1.0f32.to_le_bytes().to_vec(),
-        };
-        assert_eq!(
-            matrix.row(1).unwrap_err().kind(),
-            io::ErrorKind::InvalidInput
-        );
     }
 }
 

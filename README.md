@@ -31,6 +31,19 @@ For Stage 5 shadow serving, `evelyn-serve` exposes the runtime at an
 OpenAI-compatible `/v1` endpoint. See the architecture document for the route
 manifest, tokenizer, API-key, and opt-in Gail profile requirements.
 
+Qwen4-35B-A3B (`qwen4exp`, a mixture-of-experts model) can be inspected and
+its knowledge converted: one mesh per expert. Pass the first file of a split
+checkpoint and select an expert as `layer:expert` or `layer:shared`:
+
+```
+cargo run --release --bin evelyn-inspect -- Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf 0
+cargo run --release --bin evelyn-export-mesh -- Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf 0:17 curves.json lif mesh-l0-e17
+```
+
+`evelyn-serve` does not run Qwen4 yet: it refuses the checkpoint and lists the
+missing runtime features. The staged plan is in the "Qwen4" section of
+`docs/ARCHITECTURE.md`.
+
 ## Container
 
 After CI passes on `main`, the build publishes the amd64/arm64 image as
