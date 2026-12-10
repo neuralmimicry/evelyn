@@ -238,9 +238,42 @@ layer:
 - `evelyn-verify-experts <gguf> N <curves> lif [16|all]` is the Q4-2 gate:
   it fits every chosen expert mesh on routed calibration inputs and scores it
   on held-out routed inputs (see "Q4-2 method and results").
-- `evelyn-inspect` reports the conversion layout and the runtime gaps; run on
+- `evelyn-inspect` reports the conversion layout and any runtime gaps; run on
   the real Qwen4 header it reports 40 MoE layers of 256 experts, 3.01 GiB of
   f32 mesh weights per layer and 4,608 hidden units active per token.
+- The runtime runs Qwen4 (stage Q4-3), text only, following the llama.cpp
+  b13141 `qwen4exp` graph:
+  1. **Mixture of experts.** Softmax router over all 256 experts, top 8 by
+     probability, the chosen probabilities renormalised, SwiGLU experts read
+     as row ranges of the quantised 3-D banks (no f32 copy), plus the shared
+     expert scaled by `sigmoid(gate_inp_shexp . x)`. `FfnBackend::block`
+     lets a backend serve single blocks (`N:E`, `N:shared`); the router
+     always stays in Evelyn, and blocks the backend does not serve are
+     computed from the weights and counted (`Session::blocks_from_weights`).
+  2. **Hyper-connections.** Four residual streams; before each attention and
+     FFN block the layer's mixer (per-stream RMS norm, rank-256 mix, sigmoid
+     gates) forms the block input, and the output goes back into every
+     stream with its own `2 sigmoid(inject)` weight. The output mixer is the
+     final norm.
+  3. **QSA sparse attention** on the 10 full-attention layers. Raw indexer
+     keys are cached per token. Each completed block of 4 tokens is
+     mean-pooled, RMS-normed and roped at its first position. A query scores
+     each visible block as `sum over 4 heads of relu(q_h . k)/sqrt(128)`.
+     The top 512 blocks (2,048 tokens) and the incomplete tail are kept, and
+     gated attention runs over those tokens only.
+  4. **PLE.** Per token, 16 n-gram hash rows (2- and 3-grams, 8 heads each,
+     cut at the end-of-sequence token) are read from the 10.5 GiB IQ4_NL
+     table with positioned reads, so the table is never loaded. Key, value,
+     grouped norms, the signed-square-root sigmoid gate and the depthwise
+     causal convolution (kernel 4, dilation 3) feed layer 1's streams.
+  5. **Fused gated delta.** `attn_qkv_gate` and `ssm_beta_alpha` are split
+     by rows at load; the output gate is a sigmoid.
+- `LoadOptions { mmap: true }` maps the checkpoint instead of reading it, so
+  a run that touches 8 experts per layer per token needs little resident
+  memory.
+- `evelyn-oracle <gguf> <dump>` replays a llama.cpp b13141 dump
+  (`tools/qwen4-oracle/`) through the runtime and compares every
+  intermediate tensor and each greedy token (see "Q4-3 method and results").
 
 Mixture-of-experts suits AARNN. For each token only 8 routed experts and the
 shared expert receive input, which is 4,608 hidden units against 12,288 for a
@@ -253,20 +286,15 @@ neuron models and detail level are unchanged.
 
 ### What does not work yet
 
-`evelyn-serve` cannot run Qwen4. `Model::load` refuses it with the list of
-missing features instead of failing on a missing tensor:
-
-1. MoE routing inside the runtime: router, top-8 selection, the gated shared
-   expert, and dispatch of chosen experts to local weights or AARNN.
-2. Hyper-connections: four residual streams, mixed into and out of each
-   attention and FFN block (`hc_attn_*`, `hc_ffn_*`, `output_hc_*`).
-3. The sparse-attention indexer on the 10 full-attention layers.
-4. The PLE table: n-gram hashing, lazy row reads from disk, and its conv
-   mixing on layer 1.
-5. Fused gated-delta projections (`attn_qkv_gate`, `ssm_beta_alpha`).
-
-The text-only path is the target. Vision (the mmproj file) is not needed for
-Gail's text chats.
+1. Expert meshes on AARNN inside the runtime (Q4-4): the runtime computes
+   every expert from the checkpoint weights.
+2. Vision (the mmproj file), which Gail's text chats do not need.
+3. Variants the published checkpoint does not use: fused gate/up expert
+   banks (`ffn_gate_up_exps`) and PLE on more than one layer. The loader
+   refuses them.
+4. Speed. The runtime dequantises weight rows in f32 on every token. It is
+   a reference and a host for AARNN regions, not a replacement for
+   llama.cpp's kernels.
 
 ### Staged plan and gates
 
@@ -274,7 +302,7 @@ Gail's text chats.
 |---|---|---|
 | Q4-1 | Split GGUF, IQ4_NL, expert import, routed expert calibration, runtime refusal with reasons | Unit tests (synthetic split MoE checkpoint); real Qwen4 header inspected. **Done in this change.** |
 | Q4-2 | Expert meshes for layers 0 and 1 on proxy inputs | Analog error < 5% on held-out routed inputs for the shared expert and the 16 most-routed experts of each layer, then for all 256. **Shared + top 16: PASS in both layers (worst 2.44 %). All 256: layer 0 PASS (257/257, worst 4.82 %); layer 1 256/257, one near-silent never-trained input (see "Q4-2 method and results"). Accepted by the owner on 10 Dec 2026; the Q4-4 real-activation gate is the binding test.** |
-| Q4-3 | Runtime support for items 1-5 above | Dense greedy output identical to llama.cpp b13141 for 32 tokens (the same parity gate as Qwen 3.5) |
+| Q4-3 | Runtime support for MoE routing, hyper-connections, QSA, PLE and fused gated delta | Dense greedy output identical to llama.cpp b13141 for 32 tokens (the same parity gate as Qwen 3.5). **PASS (10 Dec 2026): 32/32 identical on the real Q4_K_M. Every piece matches llama.cpp to f32 rounding on its own inputs, on a tiny model and on the real one (see "Q4-3 method and results").** |
 | Q4-4 | Expert-bank knowledge regions: one `aarnn-knowledge-serve` process hosts many meshes keyed by expert (aarnn_rust change), while Evelyn keeps the router | Real-activation calibration, then ΔPPL < 5% with layers 0-1 on AARNN, zero dense fallbacks |
 | Q4-5 | Gail provider `evelyn/qwen4-35b-a3b-aarnn`, shadow first | The Stage 5 gate: 200 governed chats, quality spot-checks, no regression |
 
@@ -378,6 +406,128 @@ A full layer run took 18-24 min wall clock and 50-65 CPU-minutes, with a peak
 RSS of 0.8-1.1 GiB. All Q4-2 runs, including an abandoned random-window
 sampler and the diagnostic runs, used about 6 CPU-hours.
 
+### Q4-3 method and results
+
+**Oracle.** The reference is llama.cpp b13141, the first release that runs
+`qwen4exp`. `tools/qwen4-oracle/dump.cpp` links its static libraries and
+uses the graph callback to record, for every decode call, the tokens fed,
+the named graph tensors and the logits. The prompt is decoded one token per
+call, then greedy tokens (ties go to the lowest id). K/V and indexer caches
+are F32 and flash attention is off, so each step is the same computation the
+runtime does. The weights and caches are mapped, not repacked.
+
+**Tiny model.** `tools/qwen4-oracle/build_tiny.py` builds a random 8-layer
+model from the Hugging Face reference implementation (`transformers` 5.27,
+`Qwen4MoeForCausalLM`, the published config scaled down). It has 6
+gated-delta layers and 2 full-attention layers with the indexer (4 heads of
+16; a budget of 12 tokens in blocks of 4, so blocks are chosen from the 16th
+token on). Each layer has 8 experts, top 3, and a shared expert. There are 4
+hyper-connection streams of rank 8, and PLE on layer 1 as in the real model.
+The weights are redrawn at unit gain: at the reference initialiser's 0.02
+spread every block is close to the identity and the logits are nearly flat,
+so errors would go unseen. It is converted by b13141's
+`convert_hf_to_gguf.py` (F32), and the vocabulary is cut to 256 tokens with
+the end-of-sequence id moved to 255. The fixture is a 2.3 MB GGUF plus a
+1.6 MB dump in `tests/fixtures/qwen4-tiny/`. `tools/qwen4-oracle/regen.sh`
+rebuilds both; the GGUF rebuilds byte for byte.
+
+**Pieces.** `tests/qwen4_oracle.rs` replays the dump (`oracle::replay`):
+16 prompt tokens, one of them the end-of-sequence token so the PLE hash
+cuts its window, then 31 generated tokens. Every tensor the runtime traces
+is compared with llama.cpp's tensor of the same name, 5,568 tensors in all.
+The largest relative (RMS-normalised) error per piece, F32 against F32:
+
+| Piece | Tensors | Max relative error |
+|---|---|---|
+| PLE | `ple_embd`, `ple_gate`, `ple_gated_value`, `ple_conv_out` | 0, 6.1e-7, 6.1e-7, 2.1e-7 |
+| Hyper-connections | `hc_mixed`, `hc_inject`, `l_last` (stream residual after each layer) | 2.0e-6, 4.9e-6, 2.1e-6 |
+| Gated delta | `attn_output` (recurrent core), `linear_attn_out` | 1.1e-5, 9.0e-6 |
+| QSA indexer | `indexer_k_raw`, `indexer_pool_k_new`, `indexer_q`, `indexer_score` | 2.8e-6, 1.0e-6, 2.0e-6, 3.4e-6 |
+| Sparse attention | `attn_pregate`, `attn_output` | 2.5e-6, 1.1e-5 |
+| Mixture of experts | `ffn_moe_logits`, `ffn_moe_probs`, `ffn_moe_weights_norm`, `ffn_moe_out`, `ffn_out` | 2.9e-6, 2.9e-6, 2.7e-6, 4.5e-6, 3.9e-6 |
+| Head | `result_norm`, logits | 2.1e-6, 2.0e-6 |
+
+Every expert set (8 layers x 47 steps) and every indexer block set is
+identical. The test is tight: the smallest greedy logit margin in the run is
+0.0017 and the smallest gap between the third and fourth expert
+probabilities is 0.00024, so an error in any piece would flip a choice.
+
+**Greedy.** Run on its own, the runtime generates the same 32 tokens as
+llama.cpp. The aarch64 build on qc03 gives the same 32 tokens against a dump
+made there with a native b13141 build (largest error 1.1e-5).
+
+**Real model** (10 Dec 2026; ggml-org Q4_K_M, revision a13293c9; qc03,
+AArch64). llama.cpp b13141 was built natively on qc03 (static libraries,
+`GGML_NATIVE`, weights mapped and not repacked). The gate prompt is "Neurons
+communicate through electrical and chemical signals. When a neuron fires, an
+action potential travels along its axon and" (23 tokens), followed by 32
+greedy tokens: 54 decode steps and 30,694 compared tensors. The reports are
+in `docs/evidence/qwen4-q4-3/`.
+
+- **Gate.** Running on its own in f32 with the model mapped, Evelyn generates
+  the same 32 tokens as llama.cpp (F32 caches, one token per decode).
+  **Q4-3: PASS.**
+- **Each piece on llama.cpp's own inputs.** The replay used `--forced`
+  (llama.cpp's `hc_mixed` block inputs, `l_last` layer outputs and
+  `result_norm` replace Evelyn's) and `--ggml-numerics`. That option rounds
+  every product's input the way ggml's CPU backend does: Q8_0 blocks for
+  Q8_0 and IQ4_NL weights, Q8_K blocks for the Q4_K experts, BF16 for BF16
+  weights. The PLE convolution is included, because llama.cpp runs it as a
+  product with its BF16 kernel. With that, every piece agrees with llama.cpp
+  to f32 rounding. All 2,160 expert choices (40 layers x 54 steps) and every
+  indexer block choice are identical. The PLE rows, from the n-gram hash and
+  IQ4_NL dequantisation, are bit-identical.
+
+| Piece | Forced, f32 inputs: median | Forced, ggml numerics: median (largest) |
+|---|---|---|
+| PLE gate / gated value / conv | 5.1e-5 / 6.4e-4 / 9.7e-4 | 1.1e-6 / 1.1e-6 / 3.0e-6 (8.4e-5) |
+| Hyper-connection mix / inject / layer output | 4.2e-3 / 7.7e-4 / 3.6e-3 | 3.4e-7 / 2.1e-7 / 2.7e-7 (3.2e-3) |
+| Gated delta output | 9.6e-3 | 4.9e-7 (1.0e-3) |
+| QSA indexer keys / queries / scores | 1.1e-3 / 9.3e-4 / 1.8e-4 | 1.1e-7 / 1.7e-7 / 1.2e-7 (5.8e-7) |
+| Attention before gate / output | 3.5e-3 / 2.6e-3 | 4.4e-7 / 3.2e-7 (2.0e-3) |
+| Router logits / probabilities | 1.2e-7 / 6.0e-7 | 1.2e-7 / 6.0e-7 (1.0e-6) |
+| Experts / FFN output | 2.0e-2 / 1.8e-2 | 4.8e-7 / 4.4e-7 (6.6e-3) |
+| Head norm / logits | 1.6e-4 / 7.4e-3 | 2.6e-7 / 2.9e-7 (6.2e-5) |
+
+  With Evelyn's normal f32 inputs, the forced differences (left column) are
+  the size of ggml's own input rounding, and still no expert choice
+  differs. The few larger values with ggml numerics (99th percentile at most
+  8.5e-4) follow quantised products. There a 1e-7 difference can move one
+  element of a Q8 block across a rounding boundary, which changes it by a
+  whole quantisation step.
+- **Free run.** Fed only the tokens, the two computations drift apart at the
+  rounding noise of quantised arithmetic, compounded over 40 layers.
+  Evelyn's logits differ from llama.cpp's by 7.6 % (median relative error),
+  and 551 of the 2,160 expert sets differ in at least one expert. llama.cpp
+  differs from itself by as much. With its default settings (F16 caches,
+  flash attention, batched prompt), its logits differ from its own F32 run by
+  8 % (median over generated tokens 1-23), and its greedy output departs at
+  token 24. Generated token 21 is close to a tie (llama.cpp's top-two margin
+  is 0.078 logits). Evelyn with ggml numerics, free-running, departs there.
+
+Four more prompts (logits only; one `evelyn-oracle` replay each) show the
+same picture. Evelyn tracks llama.cpp's F32 run more closely than
+llama.cpp's own default settings do:
+
+| Prompt | Evelyn = llama.cpp F32 | llama.cpp defaults = llama.cpp F32 |
+|---|---|---|
+| Gate prompt (above) | 32/32 | 23/32 |
+| "The capital of France is Paris. ... The capital of Italy is" | 32/32 | 32/32 |
+| A Python `fibonacci` stub | 32/32 | 30/32 |
+| A chat-template question about spiking neural networks | 32/32 | 32/32 |
+| "In 1905, Albert Einstein published four papers ..." | 21/32 | 6/32 |
+
+On the last prompt, generated token 22 is a three-way near tie in
+llama.cpp's own logits (17.82, 17.76 and 17.36). Evelyn picks the third.
+llama.cpp's defaults depart at token 7, where its margin is 0.064.
+
+**Speed and resources.** The llama.cpp build took 4 min 19 s on 12 cores.
+Each dump took 35-90 s. Evelyn's replays ran with the model mapped, capped
+at 6 GiB and 12 cores, at about 1 s per token (54 steps in 57-100 s). All
+runs were at nice 10 with idle I/O, and the guard froze them whenever Gail's
+llama-server was busy.
+
+
 ### Hosting
 
 - **Evelyn runtime host.** The runtime keeps quantised weights in memory and
@@ -392,8 +542,10 @@ sampler and the diagnostic runs, used about 6 CPU-hours.
   loads `qwen4exp` (b13141 or later; tokenizer `pre = qwen4`).
 
 The SwarmHPC role `continuum_tenant_evelyn_stage5` selects the base model
-from a catalogue, with the Qwen 3.5 9B entry as the default. Its Qwen4 entry
-stays blocked until an Evelyn image that passes Q4-3 is pinned.
+from a catalogue, with the Qwen 3.5 9B entry as the default. Q4-3 has
+passed, so the Qwen4 entry (`qwen4_35b_a3b`) can be enabled once an Evelyn
+image built from this change is pinned in the role. It has not been
+enabled.
 
 ## Stage 1 method
 

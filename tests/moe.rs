@@ -1,7 +1,7 @@
 //! Mixture-of-experts import, split checkpoints and the runtime
 //! compatibility gate, on small synthetic GGUF files laid out like Qwen4
-//! (`qwen4exp`): router, expert banks `[inner, rows, experts]`, a gated
-//! shared expert, and the features the runtime does not implement yet.
+//! (`qwen4exp`): router, expert banks `[inner, rows, experts]` and a gated
+//! shared expert.
 
 use evelyn::compat::{Conversion, assess};
 use evelyn::gguf::Gguf;
@@ -305,21 +305,36 @@ fn block_selectors_parse() {
     assert_eq!(FfnBlock::Dense.label(2), "layer2");
 }
 
-#[test]
-fn qwen4_features_are_reported_and_refused_by_the_runtime() {
-    let dir = tmp("qwen4");
-    let extra = vec![
+/// The Qwen4 feature tensors of [`moe_checkpoint`]'s `extra` argument.
+fn qwen4_feature_tensors() -> Vec<T> {
+    vec![
         t("blk.0.hc_attn_up.weight", &[2, 8], |_| 0.0),
         t("blk.0.indexer.q_proj.weight", &[MODEL, 2], |_| 0.0),
         t("per_layer_token_embd.weight", &[2, 5], |_| 0.0),
         t("blk.0.attn_qkv_gate.weight", &[MODEL, 4], |_| 0.0),
         t("blk.0.ssm_beta_alpha.weight", &[MODEL, 2], |_| 0.0),
-    ];
-    let first = moe_checkpoint(&dir, "qwen4exp", extra);
-    let g = Gguf::open(&first).unwrap();
-    let c = assess(&g);
+    ]
+}
+
+#[test]
+fn qwen4_features_are_runtime_ready_in_qwen4exp_only() {
+    // In qwen4exp (llama.cpp b13141 semantics) the runtime implements them:
+    // no gaps, and loading gets past the gate (failing later on the
+    // tensors this sketch lacks, not as unsupported).
+    let dir = tmp("qwen4");
+    let first = moe_checkpoint(&dir, "qwen4exp", qwen4_feature_tensors());
+    let c = assess(&Gguf::open(&first).unwrap());
     assert_eq!((c.layers, c.moe_layers, c.dense_layers), (1, 1, 0));
     assert!(matches!(c.conversion, Conversion::ExpertBanks(_)));
+    assert!(c.runtime_ready(), "{:?}", c.runtime_gaps);
+    let err = Model::load(first.to_str().unwrap()).err().unwrap();
+    assert_ne!(err.kind(), io::ErrorKind::Unsupported, "{err}");
+    std::fs::remove_dir_all(&dir).ok();
+
+    // The same tensors in another architecture are gaps, and refused.
+    let dir = tmp("qwen4-other-arch");
+    let first = moe_checkpoint(&dir, "futuremoe", qwen4_feature_tensors());
+    let c = assess(&Gguf::open(&first).unwrap());
     assert!(!c.runtime_ready());
     let gaps = c.runtime_gaps.join("\n");
     for want in [
@@ -335,9 +350,27 @@ fn qwen4_features_are_reported_and_refused_by_the_runtime() {
     assert_eq!(err.kind(), io::ErrorKind::Unsupported);
     let msg = err.to_string();
     assert!(
-        msg.contains("qwen4exp") && msg.contains("hyper-connection"),
+        msg.contains("futuremoe") && msg.contains("hyper-connection"),
         "{msg}"
     );
+    std::fs::remove_dir_all(&dir).ok();
+
+    // Fused gate/up expert banks are not split yet, in any architecture.
+    let dir = tmp("qwen4-gate-up");
+    let mut extra = qwen4_feature_tensors();
+    extra.push(t(
+        "blk.0.ffn_gate_up_exps.weight",
+        &[MODEL, 2 * HIDDEN, EXPERTS],
+        |_| 0.0,
+    ));
+    let first = moe_checkpoint(&dir, "qwen4exp", extra);
+    let c = assess(&Gguf::open(&first).unwrap());
+    assert_eq!(
+        c.runtime_gaps,
+        vec!["fused gate/up expert banks (ffn_gate_up_exps)".to_string()]
+    );
+    let err = Model::load(first.to_str().unwrap()).err().unwrap();
+    assert_eq!(err.kind(), io::ErrorKind::Unsupported);
     std::fs::remove_dir_all(&dir).ok();
 }
 

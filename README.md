@@ -51,9 +51,22 @@ cargo run --release --bin evelyn-verify-experts -- Qwen4-35B-A3B-Q4_K_M-00001-of
 cargo run --release --bin evelyn-verify-experts -- Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf 0 data/aarnn-transfer-curves.json lif e168,e1
 ```
 
-`evelyn-serve` does not run Qwen4 yet: it refuses the checkpoint and lists the
-missing runtime features. The staged plan is in the "Qwen4" section of
-`docs/ARCHITECTURE.md`.
+Since stage Q4-3 the runtime runs Qwen4 itself (mixture of experts,
+hyper-connections, QSA sparse attention, the PLE n-gram table read from disk
+and the fused gated-delta layers), computing every expert from the checkpoint
+weights; expert meshes on AARNN are stage Q4-4. `evelyn-oracle` replays a
+llama.cpp b13141 dump (built with `tools/qwen4-oracle/`) and compares every
+intermediate tensor and greedy token. `--mmap` maps the checkpoint instead of
+reading it. `--forced` feeds llama.cpp's block inputs and layer outputs back
+in, so each error is local to one piece, and `--ggml-numerics` rounds every
+product's input the way ggml's CPU backend does:
+
+```
+cargo run --release --bin evelyn-oracle -- tests/fixtures/qwen4-tiny/qwen4-tiny.gguf tests/fixtures/qwen4-tiny/oracle.bin --tolerance 1e-4
+cargo run --release --bin evelyn-oracle -- Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf real.bin --mmap
+```
+
+The staged plan is in the "Qwen4" section of `docs/ARCHITECTURE.md`.
 
 ## Container
 

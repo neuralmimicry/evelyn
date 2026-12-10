@@ -600,6 +600,34 @@ pub fn dequantize(t: u32, raw: &[u8], n: usize) -> io::Result<Vec<f32>> {
 }
 
 impl Gguf {
+    /// Memory-map every shard file (read-only), indexed like
+    /// [`TensorInfo::shard`]. The maps stay valid while the files exist.
+    pub fn mmap_shards(&self) -> io::Result<Vec<std::sync::Arc<memmap2::Mmap>>> {
+        self.shards
+            .iter()
+            .map(|s| {
+                // SAFETY: the checkpoint is opened read-only and is not
+                // modified while Evelyn runs; a truncated file would fault
+                // on access, as it would for llama.cpp's own mmap.
+                unsafe { memmap2::Mmap::map(s.file.get_ref()) }.map(std::sync::Arc::new)
+            })
+            .collect()
+    }
+
+    /// A tensor's description and the absolute byte offset of its data in
+    /// its shard file.
+    pub fn tensor_span(&self, name: &str) -> io::Result<(TensorInfo, u64)> {
+        let t = self.info(name)?;
+        let start = self.shards[t.shard].data_start + t.offset;
+        Ok((t, start))
+    }
+
+    /// A separate handle on a shard file, for positional reads that do not
+    /// disturb this reader (lazily read tables).
+    pub fn shard_file(&self, shard: usize) -> io::Result<File> {
+        self.shards[shard].file.get_ref().try_clone()
+    }
+
     /// Raw (still quantised) bytes of one tensor, plus its description. Used
     /// by the runtime to keep weights quantised in memory and dequantise
     /// row by row inside matrix-vector products.
