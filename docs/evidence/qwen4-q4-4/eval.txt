@@ -1,0 +1,33 @@
+<|im_start|>system
+Reasoning effort is set to off.<|im_end|>
+<|im_start|>user
+What are Evelyn's design principles?<|im_end|>
+<|im_start|>assistant
+<think></think>1. **Distributed and low-latency.** Evelyn and AARNN use every available
+   compute node.
+   - Converted FFN populations are sharded across AARNN authoritative shards on
+     the qc, sm, n1sdp and DeskPi nodes.
+   - Layers are pipelined across nodes, and each layer's populations are split
+     within it (tensor-parallel style). Hidden states travel over AARNN's AER
+     transport.
+   - Placement uses estate telemetry (Prometheus, capacity planner,
+     estate_balancer). Latency is measured and budgeted at every stage.
+2. **AARNN biology is authoritative.** The conversion targets AARNN's own
+   biomimetic neuron and synapse models, and its automated
+   computational-detail selection, which chooses the level of detail per region.
+   - It never replaces them with simplified neurons.
+   - The integrate-and-fire neurons in this crate are only a verification proxy
+     for the maths.
+   - The import emits a description of the neuron mesh (populations, synapses,
+     dynamics targets) that AARNN instantiates at whatever detail level it
+     selects. Verification then runs against AARNN's real dynamics.
+3. **Model-agnostic conversion.** Any open-weights model's perceptron section
+   must convert into the equivalent neuron mesh, with no per-model code:
+   - architecture discovered from the checkpoint and its config: dense FFN;
+     gated FFN (SwiGLU, GeGLU, ReGLU); mixture-of-experts expert banks and
+     routers; any activation (ReLU, GELU, SiLU, tanh and others);
+   - each activation mapped by fitting a neuron-response or population code to
+     it, not by hard-coding;
+   - weight formats: safetensors f16/bf16/f32, and GGUF quantisations
+     (dequantised);
+   - per-layer conversion error reported against the source model.<|im_end|>

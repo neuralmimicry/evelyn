@@ -1,0 +1,22 @@
+2026-12-10T22:20:38Z start run-check cores=4 mem=4G: bin/evelyn-expert-check /var/lib/evelyn-qwen4/gguf/Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf corpus/eval.ids 128 0,1=127.0.0.1:38441 --out logs/check-c128.tsv
+16 tokens
+32 tokens
+48 tokens
+64 tokens
+80 tokens
+96 tokens
+112 tokens
+128 tokens
+layer 0: mean FFN output error 1.61 %, mean residual error 1.155 % over 128 tokens
+layer 1: mean FFN output error 3.85 %, mean residual error 1.207 % over 128 tokens
+  worst: layer 1 position 50 (token 12204): FFN output error 29.25 %
+  worst: layer 1 position 73 (token 74430): FFN output error 27.15 %
+  worst: layer 1 position 33 (token 35): FFN output error 23.35 %
+  worst: layer 1 position 67 (token 62411): FFN output error 21.24 %
+  worst: layer 1 position 116 (token 5640): FFN output error 13.41 %
+  worst: layer 1 position 103 (token 6507): FFN output error 13.16 %
+  worst: layer 1 position 74 (token 11): FFN output error 10.26 %
+  worst: layer 0 position 5 (token 4879): FFN output error 7.84 %
+dense fallbacks 0
+2026-12-10T22:31:23Z exit 0
+check exit 0

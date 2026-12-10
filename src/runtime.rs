@@ -106,6 +106,16 @@ pub trait FfnBackend: Send + Sync {
     fn block(&self, _layer: usize, _block: FfnBlock, _x: &[f32]) -> Option<Vec<f32>> {
         None
     }
+
+    /// Every block one token needs from a mixture-of-experts layer (its
+    /// routed experts, best first, then the shared expert), all for the same
+    /// input `x`, in one call, so a remote backend can serve them in one
+    /// exchange. One entry per block; `None`, a missing entry or a vector of
+    /// the wrong width has the runtime compute that block from the
+    /// checkpoint weights. The default asks [`FfnBackend::block`] for each.
+    fn blocks(&self, layer: usize, blocks: &[FfnBlock], x: &[f32]) -> Vec<Option<Vec<f32>>> {
+        blocks.iter().map(|&b| self.block(layer, b, x)).collect()
+    }
 }
 
 /// Receives the named intermediate values of a step, named as llama.cpp's
@@ -901,34 +911,43 @@ impl Model {
         let chosen: Vec<f32> = r.chosen.iter().map(|&e| e as f32).collect();
         trace("ffn_moe_topk", Some(layer), &chosen);
         trace("ffn_moe_weights_norm", Some(layer), &r.weights);
-        let outs: Vec<(Vec<f32>, bool)> = r
-            .chosen
+        let mut wanted: Vec<FfnBlock> = r.chosen.iter().map(|&e| FfnBlock::Expert(e)).collect();
+        if moe.shared.is_some() {
+            wanted.push(FfnBlock::Shared);
+        }
+        let mut served = backend.map_or_else(Vec::new, |b| b.blocks(layer, &wanted, x));
+        served.resize(wanted.len(), None);
+        let dim = self.cfg.dim;
+        let outs: Vec<(Vec<f32>, bool)> = wanted
             .par_iter()
-            .map(
-                |&e| match backend.and_then(|b| b.block(layer, FfnBlock::Expert(e), x)) {
-                    Some(y) => (y, false),
-                    None => (moe.bank.expert(e, x, act), true),
-                },
-            )
+            .zip(served.into_par_iter())
+            .map(|(block, y)| match y {
+                Some(y) if y.len() == dim => (y, false),
+                _ => {
+                    let y = match block {
+                        FfnBlock::Expert(e) => moe.bank.expert(*e, x, act),
+                        _ => moe
+                            .shared
+                            .as_ref()
+                            .expect("the shared block is only asked for when present")
+                            .forward(x, act),
+                    };
+                    (y, true)
+                }
+            })
             .collect();
-        let mut out = vec![0.0f32; self.cfg.dim];
-        for ((y, _), w) in outs.iter().zip(&r.weights) {
+        let from_weights = outs.iter().filter(|o| o.1).count() as u64;
+        let k = r.chosen.len();
+        let mut out = vec![0.0f32; dim];
+        for ((y, _), w) in outs[..k].iter().zip(&r.weights) {
             for (o, v) in out.iter_mut().zip(y) {
                 *o += v * w;
             }
         }
         trace("ffn_moe_out", Some(layer), &out);
-        let mut from_weights = outs.iter().filter(|o| o.1).count() as u64;
-        if let Some(shared) = &moe.shared {
-            let y = match backend.and_then(|b| b.block(layer, FfnBlock::Shared, x)) {
-                Some(y) => y,
-                None => {
-                    from_weights += 1;
-                    shared.forward(x, act)
-                }
-            };
+        if let (Some(shared), Some((y, _))) = (&moe.shared, outs.get(k)) {
             let g = shared.gate_value(x);
-            for (o, v) in out.iter_mut().zip(&y) {
+            for (o, v) in out.iter_mut().zip(y) {
                 *o += v * g;
             }
         }
@@ -1166,6 +1185,9 @@ pub struct Session<'m> {
     /// Per layer, mixture-of-experts blocks computed from the checkpoint
     /// weights because the backend did not serve them.
     pub blocks_from_weights: Vec<u64>,
+    /// Set once a step ran only the first layers ([`Session::step_prefix`]):
+    /// the later layers have missed tokens, so full steps are refused.
+    prefix_only: bool,
 }
 
 impl<'m> Session<'m> {
@@ -1201,6 +1223,7 @@ impl<'m> Session<'m> {
             recent: Vec::new(),
             pos: 0,
             blocks_from_weights: vec![0; n],
+            prefix_only: false,
         }
     }
 }
@@ -1343,9 +1366,51 @@ impl<'m> Session<'m> {
         trace: &mut Trace<'_>,
         force: &mut Force<'_>,
     ) -> io::Result<Vec<f32>> {
+        if self.prefix_only {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "this session ran only the first layers (step_prefix); start a new one",
+            ));
+        }
+        let layers = self.model.layers.len();
+        let logits = self.step_layers(token, ffn, trace, force, layers)?;
+        Ok(logits.expect("a step through every layer ends at the head"))
+    }
+
+    /// Feed one token through the first `layers` layers only, without the
+    /// output head. A layer's inputs depend only on the layers before it, so
+    /// this captures early layers' real activations (with `ffn` or `trace`)
+    /// at a fraction of the cost. The session can then take only further
+    /// prefix steps.
+    pub fn step_prefix(
+        &mut self,
+        token: u32,
+        ffn: &dyn FfnBackend,
+        trace: &mut Trace<'_>,
+        layers: usize,
+    ) -> io::Result<()> {
+        let layers = layers.min(self.model.layers.len());
+        if layers < self.model.layers.len() {
+            self.prefix_only = true;
+        }
+        self.step_layers(token, ffn, trace, &mut |_, _, _| {}, layers)?;
+        Ok(())
+    }
+
+    /// One step through the first `layers` layers; the logits when that is
+    /// every layer.
+    fn step_layers(
+        &mut self,
+        token: u32,
+        ffn: &dyn FfnBackend,
+        trace: &mut Trace<'_>,
+        force: &mut Force<'_>,
+        layers: usize,
+    ) -> io::Result<Option<Vec<f32>>> {
         let model = self.model;
         let c = &model.cfg;
         validate_token_ids(&[token], c.vocab)?;
+        let full = layers >= model.layers.len();
         let embedding = model.embed.row(token as usize)?;
         let ple_embedding = match &model.ple {
             Some(p) => {
@@ -1360,7 +1425,7 @@ impl<'m> Session<'m> {
         };
         let logits = if c.hc_streams > 0 {
             let mut res = hc::init(&embedding, c.hc_streams);
-            for (li, layer) in model.layers.iter().enumerate() {
+            for (li, layer) in model.layers.iter().enumerate().take(layers) {
                 let Mixing::Hc { attn, ffn: ffn_mix } = &layer.mixing else {
                     unreachable!("hyper-connection model with a plain layer")
                 };
@@ -1391,16 +1456,18 @@ impl<'m> Session<'m> {
                 trace("l_last", Some(li), &res);
                 force("l_last", Some(li), &mut res);
             }
-            let Head::Hc(head) = &model.head else {
-                unreachable!("hyper-connection model without an output mixer")
-            };
-            let mut h = hc::head(head, &res);
-            trace("result_norm", None, &h);
-            force("result_norm", None, &mut h);
-            model.lm_head.matvec(&h)
+            full.then(|| {
+                let Head::Hc(head) = &model.head else {
+                    unreachable!("hyper-connection model without an output mixer")
+                };
+                let mut h = hc::head(head, &res);
+                trace("result_norm", None, &h);
+                force("result_norm", None, &mut h);
+                model.lm_head.matvec(&h)
+            })
         } else {
             let mut x = embedding;
-            for (li, layer) in model.layers.iter().enumerate() {
+            for (li, layer) in model.layers.iter().enumerate().take(layers) {
                 let Mixing::Norm {
                     attn: attn_norm,
                     ffn: ffn_norm,
@@ -1421,13 +1488,15 @@ impl<'m> Session<'m> {
                 trace("l_out", Some(li), &x);
                 force("l_out", Some(li), &mut x);
             }
-            let Head::Norm(out_norm) = &model.head else {
-                unreachable!("plain model with an output mixer")
-            };
-            let mut h = rms_norm(&x, out_norm, c.eps);
-            trace("result_norm", None, &h);
-            force("result_norm", None, &mut h);
-            model.lm_head.matvec(&h)
+            full.then(|| {
+                let Head::Norm(out_norm) = &model.head else {
+                    unreachable!("plain model with an output mixer")
+                };
+                let mut h = rms_norm(&x, out_norm, c.eps);
+                trace("result_norm", None, &h);
+                force("result_norm", None, &mut h);
+                model.lm_head.matvec(&h)
+            })
         };
         self.recent.push(token);
         if self.recent.len() > 16 {

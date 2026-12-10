@@ -16,6 +16,7 @@ pub mod activation;
 pub mod compat;
 pub mod curve;
 pub mod dense;
+pub mod expert_regions;
 pub mod experts;
 pub mod gguf;
 pub mod hc;

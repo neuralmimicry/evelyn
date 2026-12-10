@@ -1,0 +1,12 @@
+2026-12-10T19:08:56Z start run-capt-held cores=12 mem=6G: bin/evelyn-capture-moe /var/lib/evelyn-qwen4/gguf/Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf corpus/held-out.ids capture-held 0,1 16000 1024
+loaded qwen4exp (40 layers) in 0.2s; capturing layers [0, 1] (2 computed) from 93 documents
+2000 tokens, 67.1 ms/token
+4000 tokens, 78.4 ms/token
+6000 tokens, 78.3 ms/token
+8000 tokens, 76.8 ms/token
+10000 tokens, 78.1 ms/token
+12000 tokens, 75.3 ms/token
+14000 tokens, 75.5 ms/token
+16000 tokens, 77.0 ms/token
+captured 16000 tokens in 1232.1s (77.0 ms/token): layer 0: 16000 inputs, layer 1: 16000 inputs
+2026-12-10T19:29:29Z exit 0

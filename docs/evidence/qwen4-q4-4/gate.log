@@ -1,0 +1,66 @@
+2026-12-10T21:15:40Z start run-ppl cores=8 mem=6G: bin/evelyn-expert-ppl /var/lib/evelyn-qwen4/gguf/Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf corpus/eval.ids 459 0,1=127.0.0.1:38440 --report logs/ppl-gate.json
+scoring 459 tokens; layers [0, 1] on AARNN banks {"127.0.0.1:38440"}
+   8 tokens: perplexity 58505.0835 dense, 60448.1621 AARNN (+3.32 %); 1.10 s/token dense, 6.68 s/token AARNN; fallbacks 0
+  16 tokens: perplexity 21520.5174 dense, 25663.9979 AARNN (+19.25 %); 1.05 s/token dense, 6.03 s/token AARNN; fallbacks 0
+  24 tokens: perplexity 6554.3214 dense, 7203.8596 AARNN (+9.91 %); 1.06 s/token dense, 5.81 s/token AARNN; fallbacks 0
+  32 tokens: perplexity 2255.4207 dense, 3011.7172 AARNN (+33.53 %); 1.05 s/token dense, 5.35 s/token AARNN; fallbacks 0
+  40 tokens: perplexity 1211.3073 dense, 1445.2533 AARNN (+19.31 %); 1.43 s/token dense, 5.69 s/token AARNN; fallbacks 0
+  48 tokens: perplexity 1482.9842 dense, 1763.6563 AARNN (+18.93 %); 1.58 s/token dense, 5.84 s/token AARNN; fallbacks 0
+  56 tokens: perplexity 878.3479 dense, 1021.5046 AARNN (+16.30 %); 1.52 s/token dense, 6.32 s/token AARNN; fallbacks 0
+  64 tokens: perplexity 640.4843 dense, 742.2760 AARNN (+15.89 %); 1.46 s/token dense, 6.52 s/token AARNN; fallbacks 0
+  72 tokens: perplexity 458.0809 dense, 520.3643 AARNN (+13.60 %); 1.42 s/token dense, 6.24 s/token AARNN; fallbacks 0
+  80 tokens: perplexity 504.0261 dense, 571.4871 AARNN (+13.38 %); 1.38 s/token dense, 6.15 s/token AARNN; fallbacks 0
+  88 tokens: perplexity 411.4539 dense, 458.4259 AARNN (+11.42 %); 1.35 s/token dense, 6.07 s/token AARNN; fallbacks 0
+  96 tokens: perplexity 301.0390 dense, 332.4362 AARNN (+10.43 %); 1.33 s/token dense, 6.32 s/token AARNN; fallbacks 0
+ 104 tokens: perplexity 226.6537 dense, 247.9947 AARNN (+9.42 %); 1.31 s/token dense, 6.35 s/token AARNN; fallbacks 0
+ 112 tokens: perplexity 188.6368 dense, 203.5867 AARNN (+7.93 %); 1.29 s/token dense, 6.45 s/token AARNN; fallbacks 0
+ 120 tokens: perplexity 156.5501 dense, 165.2774 AARNN (+5.57 %); 1.27 s/token dense, 6.63 s/token AARNN; fallbacks 0
+ 128 tokens: perplexity 130.9075 dense, 138.0290 AARNN (+5.44 %); 1.26 s/token dense, 6.78 s/token AARNN; fallbacks 0
+ 136 tokens: perplexity 138.3453 dense, 144.9959 AARNN (+4.81 %); 1.25 s/token dense, 6.93 s/token AARNN; fallbacks 0
+ 144 tokens: perplexity 122.7811 dense, 128.3275 AARNN (+4.52 %); 1.31 s/token dense, 6.99 s/token AARNN; fallbacks 0
+ 152 tokens: perplexity 111.9382 dense, 117.2119 AARNN (+4.71 %); 1.36 s/token dense, 7.13 s/token AARNN; fallbacks 0
+ 160 tokens: perplexity 95.5172 dense, 99.8203 AARNN (+4.51 %); 1.35 s/token dense, 7.11 s/token AARNN; fallbacks 0
+ 168 tokens: perplexity 89.1143 dense, 93.1272 AARNN (+4.50 %); 1.33 s/token dense, 7.21 s/token AARNN; fallbacks 0
+ 176 tokens: perplexity 79.1369 dense, 82.8229 AARNN (+4.66 %); 1.32 s/token dense, 7.25 s/token AARNN; fallbacks 0
+ 184 tokens: perplexity 73.3519 dense, 76.6661 AARNN (+4.52 %); 1.31 s/token dense, 7.33 s/token AARNN; fallbacks 0
+ 192 tokens: perplexity 70.2700 dense, 73.4411 AARNN (+4.51 %); 1.30 s/token dense, 7.35 s/token AARNN; fallbacks 0
+ 200 tokens: perplexity 69.5050 dense, 72.8369 AARNN (+4.79 %); 1.29 s/token dense, 7.27 s/token AARNN; fallbacks 0
+ 208 tokens: perplexity 62.0099 dense, 64.9130 AARNN (+4.68 %); 1.33 s/token dense, 7.34 s/token AARNN; fallbacks 0
+ 216 tokens: perplexity 62.0191 dense, 64.7750 AARNN (+4.44 %); 1.32 s/token dense, 7.31 s/token AARNN; fallbacks 0
+ 224 tokens: perplexity 57.4540 dense, 59.9516 AARNN (+4.35 %); 1.44 s/token dense, 7.19 s/token AARNN; fallbacks 0
+ 232 tokens: perplexity 55.9733 dense, 58.4930 AARNN (+4.50 %); 1.52 s/token dense, 7.08 s/token AARNN; fallbacks 0
+ 240 tokens: perplexity 52.3062 dense, 54.9547 AARNN (+5.06 %); 1.63 s/token dense, 6.98 s/token AARNN; fallbacks 0
+ 248 tokens: perplexity 52.2897 dense, 54.7941 AARNN (+4.79 %); 1.74 s/token dense, 6.88 s/token AARNN; fallbacks 0
+ 256 tokens: perplexity 51.2871 dense, 53.5640 AARNN (+4.44 %); 1.87 s/token dense, 6.79 s/token AARNN; fallbacks 0
+ 264 tokens: perplexity 47.9258 dense, 50.0172 AARNN (+4.36 %); 1.89 s/token dense, 6.82 s/token AARNN; fallbacks 0
+ 272 tokens: perplexity 45.8918 dense, 47.9479 AARNN (+4.48 %); 1.86 s/token dense, 6.92 s/token AARNN; fallbacks 0
+ 280 tokens: perplexity 43.6764 dense, 45.4354 AARNN (+4.03 %); 1.84 s/token dense, 6.98 s/token AARNN; fallbacks 0
+ 288 tokens: perplexity 40.9057 dense, 42.6316 AARNN (+4.22 %); 1.81 s/token dense, 6.90 s/token AARNN; fallbacks 0
+ 296 tokens: perplexity 38.1055 dense, 39.7178 AARNN (+4.23 %); 1.83 s/token dense, 6.82 s/token AARNN; fallbacks 0
+ 304 tokens: perplexity 37.1984 dense, 38.7264 AARNN (+4.11 %); 1.81 s/token dense, 6.74 s/token AARNN; fallbacks 0
+ 312 tokens: perplexity 36.9545 dense, 38.4764 AARNN (+4.12 %); 1.79 s/token dense, 6.77 s/token AARNN; fallbacks 0
+ 320 tokens: perplexity 35.5338 dense, 37.0600 AARNN (+4.30 %); 1.77 s/token dense, 6.80 s/token AARNN; fallbacks 0
+ 328 tokens: perplexity 34.3629 dense, 35.6359 AARNN (+3.70 %); 1.75 s/token dense, 6.85 s/token AARNN; fallbacks 0
+ 336 tokens: perplexity 33.4335 dense, 34.6554 AARNN (+3.65 %); 1.73 s/token dense, 6.90 s/token AARNN; fallbacks 0
+ 344 tokens: perplexity 31.9922 dense, 33.1997 AARNN (+3.77 %); 1.74 s/token dense, 6.86 s/token AARNN; fallbacks 0
+ 352 tokens: perplexity 29.7739 dense, 30.8972 AARNN (+3.77 %); 1.76 s/token dense, 6.82 s/token AARNN; fallbacks 0
+ 360 tokens: perplexity 27.7256 dense, 28.7389 AARNN (+3.65 %); 1.74 s/token dense, 6.87 s/token AARNN; fallbacks 0
+ 368 tokens: perplexity 26.8766 dense, 27.8680 AARNN (+3.69 %); 1.72 s/token dense, 6.81 s/token AARNN; fallbacks 0
+ 376 tokens: perplexity 25.7734 dense, 26.7874 AARNN (+3.93 %); 1.71 s/token dense, 6.86 s/token AARNN; fallbacks 0
+ 384 tokens: perplexity 24.5411 dense, 25.5011 AARNN (+3.91 %); 1.69 s/token dense, 6.87 s/token AARNN; fallbacks 0
+ 392 tokens: perplexity 24.0887 dense, 25.0346 AARNN (+3.93 %); 1.68 s/token dense, 6.84 s/token AARNN; fallbacks 0
+ 400 tokens: perplexity 24.6783 dense, 25.6353 AARNN (+3.88 %); 1.67 s/token dense, 6.88 s/token AARNN; fallbacks 0
+ 408 tokens: perplexity 23.6173 dense, 24.5278 AARNN (+3.86 %); 1.66 s/token dense, 6.85 s/token AARNN; fallbacks 0
+ 416 tokens: perplexity 22.8403 dense, 23.7048 AARNN (+3.78 %); 1.64 s/token dense, 6.87 s/token AARNN; fallbacks 0
+ 424 tokens: perplexity 22.8716 dense, 23.5189 AARNN (+2.83 %); 1.63 s/token dense, 6.86 s/token AARNN; fallbacks 0
+ 432 tokens: perplexity 21.7733 dense, 22.3710 AARNN (+2.75 %); 1.62 s/token dense, 6.83 s/token AARNN; fallbacks 0
+ 440 tokens: perplexity 21.1743 dense, 21.7236 AARNN (+2.59 %); 1.65 s/token dense, 6.78 s/token AARNN; fallbacks 0
+ 448 tokens: perplexity 20.5166 dense, 21.0110 AARNN (+2.41 %); 1.66 s/token dense, 6.73 s/token AARNN; fallbacks 0
+ 456 tokens: perplexity 20.1173 dense, 20.5708 AARNN (+2.25 %); 1.65 s/token dense, 6.70 s/token AARNN; fallbacks 0
+ 459 tokens: perplexity 20.0096 dense, 20.4855 AARNN (+2.38 %); 1.65 s/token dense, 6.71 s/token AARNN; fallbacks 0
+layer 0 bank 127.0.0.1:38440: 459 calls, mean 2.36s, max 12.51s, 0 retries, 0 failures, 0 blocks from the weights
+layer 1 bank 127.0.0.1:38440: 459 calls, mean 2.76s, max 22.11s, 0 retries, 0 failures, 0 blocks from the weights
+dense:  perplexity 20.0096 over 459 tokens (1.65 s/token)
+aarnn:  perplexity 20.4855 with layers [0, 1] on AARNN (6.71 s/token); change +2.38 %; top-1 agreement 90.2 %; dense fallbacks 0
+GATE PASS (perplexity change < 5 %, no fallbacks, every served block from AARNN)
+2026-12-10T22:20:02Z exit 0

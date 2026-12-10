@@ -12,6 +12,11 @@
 //   record:   u16 name_len, name, u8 dtype (0 f32, 1 i32), u8 pad, u16 pad, i64 ne[4], data
 // The step's last-token logits are stored as a record named "logits".
 //
+// With --tokenize FILE it only tokenizes: FILE holds documents separated by the ASCII
+// record separator (0x1E); each is tokenized without BOS, with special tokens parsed (chat
+// templates), and written to the output as one line of space-separated ids. Only the
+// vocabulary is loaded.
+//
 // Build: see build_dump.sh (links the static b13141 libraries).
 
 #include "ggml-backend.h"
@@ -23,6 +28,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <iterator>
 #include <set>
 #include <sstream>
 #include <string>
@@ -165,18 +172,72 @@ std::vector<llama_token> parse_ids(const std::string &s) {
     return ids;
 }
 
+// Tokenize the 0x1E-separated documents of `in` into one line of ids per document.
+int tokenize_documents(const std::string &model_path, const std::string &in, const std::string &out) {
+    llama_backend_init();
+    llama_model_params mp = llama_model_default_params();
+    mp.vocab_only = true;
+    llama_model *model = llama_model_load_from_file(model_path.c_str(), mp);
+    if (!model) {
+        fprintf(stderr, "failed to load %s\n", model_path.c_str());
+        return 1;
+    }
+    const llama_vocab *vocab = llama_model_get_vocab(model);
+    std::ifstream src(in, std::ios::binary);
+    if (!src) {
+        fprintf(stderr, "cannot read %s\n", in.c_str());
+        return 1;
+    }
+    const std::string all((std::istreambuf_iterator<char>(src)), std::istreambuf_iterator<char>());
+    FILE *f = fopen(out.c_str(), "w");
+    if (!f) {
+        fprintf(stderr, "cannot write %s\n", out.c_str());
+        return 1;
+    }
+    size_t docs = 0, total = 0, start = 0;
+    while (start <= all.size()) {
+        size_t end = all.find('\x1e', start);
+        if (end == std::string::npos) {
+            end = all.size();
+        }
+        const std::string doc = all.substr(start, end - start);
+        start = end + 1;
+        if (doc.find_first_not_of(" \t\r\n") == std::string::npos) {
+            continue;
+        }
+        std::vector<llama_token> toks(doc.size() + 16);
+        const int n = llama_tokenize(vocab, doc.c_str(), (int32_t) doc.size(), toks.data(), (int32_t) toks.size(),
+                                     false, true);
+        if (n < 0) {
+            fprintf(stderr, "tokenize failed on document %zu\n", docs);
+            return 1;
+        }
+        for (int i = 0; i < n; ++i) {
+            fprintf(f, i ? " %d" : "%d", toks[i]);
+        }
+        fputc('\n', f);
+        ++docs;
+        total += (size_t) n;
+    }
+    fclose(f);
+    fprintf(stderr, "%zu documents, %zu tokens\n", docs, total);
+    llama_model_free(model);
+    return 0;
+}
+
 void usage(const char *argv0) {
     fprintf(stderr,
             "usage: %s -m model.gguf -o out.bin (-p ids | -t text) [-n 32] [--threads 4]\n"
-            "          [--names a,b,c | --no-tensors] [--f16-kv] [--fa] [--batch-prompt] [--repack] [--ctx 512]\n",
-            argv0);
+            "          [--names a,b,c | --no-tensors] [--f16-kv] [--fa] [--batch-prompt] [--repack] [--ctx 512]\n"
+            "       %s -m model.gguf -o ids.txt --tokenize documents.txt\n",
+            argv0, argv0);
     exit(2);
 }
 
 }  // namespace
 
 int main(int argc, char **argv) {
-    std::string model_path, out_path, ids, text, names;
+    std::string model_path, out_path, ids, text, names, tokenize_path;
     int n_predict = 32, threads = 4, n_ctx = 512;
     bool f16_kv = false, fa = false, batch_prompt = false, no_tensors = false, repack = false;
     for (int i = 1; i < argc; ++i) {
@@ -200,7 +261,14 @@ int main(int argc, char **argv) {
         else if (a == "--fa") fa = true;
         else if (a == "--batch-prompt") batch_prompt = true;
         else if (a == "--repack") repack = true;
+        else if (a == "--tokenize") tokenize_path = next();
         else usage(argv[0]);
+    }
+    if (!tokenize_path.empty()) {
+        if (model_path.empty() || out_path.empty()) {
+            usage(argv[0]);
+        }
+        return tokenize_documents(model_path, tokenize_path, out_path);
     }
     if (model_path.empty() || out_path.empty() || (ids.empty() == text.empty())) {
         usage(argv[0]);
